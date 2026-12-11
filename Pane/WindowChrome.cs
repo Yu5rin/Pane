@@ -35,6 +35,19 @@ internal static class WindowChrome
     /// <summary>タイトルバー文字色(COLORREF)。Windows 11(Build 22000)以降のみ有効。</summary>
     private const int DWMWA_TEXT_COLOR = 36;
 
+    /// <summary>ウィンドウを開く・閉じるときのWindowsの演出(フェード・拡大)を切る(0=既定/1=切る)。</summary>
+    private const int DWMWA_TRANSITIONS_FORCEDISABLED = 3;
+
+    /// <summary>
+    /// 開くときのWindowsの演出(約200ms)を、このウィンドウだけ切る。設定ウィンドウは、開く操作から中身が
+    /// 見えるまでを短くしたいので、これを使う(2026-12 の速度の点検。利用者が選んだ案)。
+    /// 失敗しても(古いWindows・非Windows)何も変わらないだけで、例外は出さない。
+    /// </summary>
+    public static void DisableOpenAnimation(Form form)
+    {
+        TrySetAttribute(form.Handle, DWMWA_TRANSITIONS_FORCEDISABLED, 1);
+    }
+
     [DllImport("dwmapi.dll")]
     private static extern int DwmSetWindowAttribute(IntPtr hwnd, int dwAttribute, ref int pvAttribute, int cbAttribute);
 

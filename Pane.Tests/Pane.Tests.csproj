@@ -26,6 +26,8 @@
     <Compile Include="../Pane/LogReviewLogic.cs" Link="取り込み/LogReviewLogic.cs" />
     <Compile Include="../Pane/LargeFileGuard.cs" Link="取り込み/LargeFileGuard.cs" />
     <Compile Include="../Pane/DefaultAppTargetLogic.cs" Link="取り込み/DefaultAppTargetLogic.cs" />
+    <Compile Include="../Pane/StartupRegistrationLogic.cs" Link="取り込み/StartupRegistrationLogic.cs" />
+    <Compile Include="../Pane/SingleInstanceProtocol.cs" Link="取り込み/SingleInstanceProtocol.cs" />
     <Compile Include="../Pane/EditorPaddingDefaults.cs" Link="取り込み/EditorPaddingDefaults.cs" />
     <Compile Include="../Pane/CssEditorSaveLogic.cs" Link="取り込み/CssEditorSaveLogic.cs" />
     <Compile Include="../Pane/UpdateLeftoverPolicy.cs" Link="取り込み/UpdateLeftoverPolicy.cs" />

@@ -7,7 +7,8 @@
 // settings.js/commands.js/file-types.js等の共通コードはチャンクとして共有される。
 // editor.js(CodeMirror本体)は意図的に一切importしない(settings.js側もDEFAULT_FONT_SIZEを
 // editor.jsから読まずローカル定数に持つよう変更済み)ため、このエントリのバンドルに
-// CodeMirrorが巻き込まれることはない。
+// CodeMirrorが巻き込まれることはない。file-types.js の StreamLanguage の読み込みも動的importに
+// してある(2026-12 の速度の点検。以前はここから静的に巻き込まれていた。.verify-speed-2026-12.mjs で固定)。
 import { createSettings } from "./settings.js";
 import { initKeyboardLayout } from "./keyboard-layout.js";
 import { buildCommands, initContextMenu, routeNativeMenuCommand, routeNativeMenuClosed } from "./commands.js";
@@ -54,6 +55,20 @@ function signalInitialRenderReady() {
   // なので、rAF/setTimeoutを一切使わず、条件が揃った瞬間に同期的に通知する。
   logToHost("log", "initial-render-ready送信(設定画面の初期描画完了)");
   bridge?.postMessage({ type: "initial-render-ready" });
+}
+
+// 設定を描いたあと、最初のフレームが出たことをC#へ知らせる(開く操作から描画までを測るため。
+// C#側は Reveal から数えてログに残す。Pane/SettingsWindow.cs の "settings-painted")。
+// 非表示の間はrAFが止まるので、見せた最初のフレームで届く。initial-render-ready のように
+// 表示の条件にはせず、計測だけに使う(失敗しても何も変わらない)。
+let paintedReportQueued = false;
+function reportPainted() {
+  if (paintedReportQueued || !bridge) return;
+  paintedReportQueued = true;
+  requestAnimationFrame(() => setTimeout(() => {
+    paintedReportQueued = false;
+    bridge.postMessage({ type: "settings-painted" });
+  }, 0));
 }
 
 // キーバインドタブ(「キーボード」カテゴリのコマンド一覧)専用の最小ctx。
@@ -110,6 +125,9 @@ if (bridge) {
       settingsUI.handleSettingsLoaded(msg);
       // テーマ・設定画面の内容がここで確定する(=初期描画完了)。
       signalInitialRenderReady();
+      reportPainted();
+    } else if (msg.type === "fonts-ready" || msg.type === "pandoc-detected") {
+      settingsUI.handleEnvironmentLoaded(msg);
     } else if (msg.type === "save-settings-result") {
       settingsUI.handleSaveResult(msg);
     } else if (msg.type === "menu-command") {

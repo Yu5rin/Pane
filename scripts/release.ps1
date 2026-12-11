@@ -3,7 +3,7 @@
 # 使い方（リポジトリ直下で実行）:
 #   powershell -ExecutionPolicy Bypass -File scripts\release.ps1               # Pane.csproj の <Version> を使う
 #   powershell -ExecutionPolicy Bypass -File scripts\release.ps1 -Version 1.0.1
-#   powershell -ExecutionPolicy Bypass -File scripts\release.ps1 -ReadyToRun   # 起動短縮の比較用
+#   powershell -ExecutionPolicy Bypass -File scripts\release.ps1 -NoReadyToRun   # 事前コンパイル無しの比較用
 #
 # 普段のリリースはこれを手で動かす必要はない。Pane.csproj の <Version> を上げてコミットし、
 # 同じ版のタグ（v1.0.9 のような形）を push すれば、GitHub Actions が同じ手順で Zip を作って
@@ -27,11 +27,10 @@ param(
     # 「タグは v1.0.9 なのに中身は 1.0.8」というZipができてしまう。
     [string]$Version = "",
     [switch]$FrameworkDependent,
-    # 事前コンパイル(ReadyToRun)を有効にする。起動時のJITが減り「プロセス開始→Main到達」が
-    # 短くなる一方、配布物が大きくなる(win-x64 self-contained での実測:
-    # exe 180MB→238MB、Zip 71.9MB→88.2MB)。既定は無効。
+    # 事前コンパイル(ReadyToRun)を無効にする(比較用)。既定は有効で、Pane 自身のコードと
+    # WebView2 のラッパーだけが対象(Pane.csproj 参照。サイズの増加は +1.5MB ほど)。
     # 起動時間への効果は実機のログ「[計測] プロセス開始→Main到達」で比較できる。
-    [switch]$ReadyToRun,
+    [switch]$NoReadyToRun,
     # 既に release フォルダに同名の Zip があるとき、確認せず上書きする
     [switch]$Force
 )
@@ -54,8 +53,8 @@ if ([string]::IsNullOrWhiteSpace($Version)) {
 }
 
 $Rid         = "win-x64"
-# ReadyToRun 版は比較用に別名の Zip にする(同じ名前だとどちらを配ったか分からなくなる)。
-$PackageName = if ($ReadyToRun) { "Pane-v$Version-$Rid-r2r" } else { "Pane-v$Version-$Rid" }
+# 事前コンパイル無しの版は比較用に別名の Zip にする(同じ名前だとどちらを配ったか分からなくなる)。
+$PackageName = if ($NoReadyToRun) { "Pane-v$Version-$Rid-nor2r" } else { "Pane-v$Version-$Rid" }
 $PublishDir  = Join-Path $RepoRoot "publish"
 $ReleaseDir  = Join-Path $RepoRoot "release"
 $StageDir    = Join-Path $ReleaseDir $PackageName
@@ -140,9 +139,9 @@ if ($FrameworkDependent) {
 } else {
     $publishArgs += "--self-contained", "true"
 }
-if ($ReadyToRun) {
-    $publishArgs += "-p:PublishReadyToRun=true"
-    Write-Host "事前コンパイル(ReadyToRun)を有効にしてビルドします（起動は速くなるがサイズが増えます）" -ForegroundColor Yellow
+if ($NoReadyToRun) {
+    $publishArgs += "-p:PublishReadyToRun=false"
+    Write-Host "事前コンパイル(ReadyToRun)を無効にしてビルドします（比較用）" -ForegroundColor Yellow
 }
 
 Invoke-Checked "dotnet publish" { dotnet @publishArgs }
@@ -237,6 +236,6 @@ Write-Host "出力      : $ZipPath"
 Write-Host "サイズ    : $([math]::Round($zipInfo.Length / 1MB, 1)) MB"
 Write-Host "SHA256    : $hash"
 Write-Host "ランタイム: $(if ($FrameworkDependent) { '非同梱（利用者に .NET 8 が必要）' } else { '同梱（導入不要）' })"
-Write-Host "事前コンパイル: $(if ($ReadyToRun) { '有効（ReadyToRun）' } else { '無効' })"
+Write-Host "事前コンパイル: $(if ($NoReadyToRun) { '無効' } else { '有効（ReadyToRun。Pane自身のコードとWebView2のラッパーだけ）' })"
 Write-Host ""
 Write-Host "GitHub Releases にこの Zip をアップロードし、リリース文へ上の SHA256 を載せてください。"

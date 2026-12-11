@@ -112,8 +112,10 @@ internal sealed class PaneApplicationContext : ApplicationContext
 
     /// <summary>最後のウィンドウを閉じても終わらずに常駐するか。preload起動(B-1)と、常駐していた
     /// Paneを更新で入れ替えた後継(--stay-resident。<see cref="UpdateRestartLogic.StayResidentArg"/>)で
-    /// true。後継はpreloadと違って起動時のウィンドウを普通に開くので、<see cref="_preload"/>とは分ける。</summary>
-    private readonly bool _stayResident;
+    /// true。後継はpreloadと違って起動時のウィンドウを普通に開くので、<see cref="_preload"/>とは分ける。
+    /// 先に手動で起動されていたPaneが、あとから来た--preloadに常駐を頼まれたときも true になる
+    /// (<see cref="RequestStayResident"/>)ので、readonlyではない。</summary>
+    private bool _stayResident;
 
     /// <summary>UIスレッドの同期コンテキスト。補助ウィンドウが隠れた直後など、イベントの最中では
     /// なく一呼吸おいてから自動の入れ替え(U-10)を判断するために使う。</summary>
@@ -172,6 +174,9 @@ internal sealed class PaneApplicationContext : ApplicationContext
                 OpenHelp: () => OpenHelpWindow(ActiveOwner()),
                 Quit: QuitFromTray));
             _trayIcon.Visible = _settings.ShowTrayIcon;
+            // 出したかどうかを記録しておく。ログオン時の起動でアイコンが見えないときの切り分けに使う
+            // (成功したときのログが無く、原因が「出なかった」のか「そもそも動いていない」のか分からなかった。2026-12)。
+            Logger.Write($"通知領域のアイコン: {(_settings.ShowTrayIcon ? "表示した" : "設定で表示しない")}(showTrayIcon={_settings.ShowTrayIcon}, preload起動={preload})");
         }
         catch (Exception ex)
         {
@@ -477,6 +482,10 @@ internal sealed class PaneApplicationContext : ApplicationContext
         bool memoryBeforeOwnOnly = false;
         long memoryBeforeBytes = measureAdditionalWindow ? MeasureTotalMemoryBytes(out memoryBeforeOwnOnly) : 0;
         var windowStopwatch = measureAdditionalWindow ? System.Diagnostics.Stopwatch.StartNew() : null;
+        // 最初のウィンドウ(常駐で0枚から開く1枚目、通常起動の1枚目)は上のメモリ込みの計測から外れていて、
+        // 「開く要求→使えるまで」を測るログが無かった(2026-12 の速度の点検)。時間だけを測る軽い計測を足す。
+        bool firstWindow = _windows.Count == 0;
+        var openStopwatch = measureAdditionalWindow ? null : System.Diagnostics.Stopwatch.StartNew();
 
         var form = new MainForm(
             path,
@@ -568,6 +577,12 @@ internal sealed class PaneApplicationContext : ApplicationContext
         // 設定・取扱説明書の事前生成は、本体ウィンドウが落ち着いてから始める
         // (SchedulePregenerationAfterFirstWindow参照)。
         form.ReadyToUse += SchedulePregenerationAfterFirstWindow;
+        if (openStopwatch is not null)
+        {
+            form.ReadyToUse += () => Logger.Write(
+                $"[計測] {(firstWindow ? "最初" : "追加")}のウィンドウ: 開く要求→使えるまで{openStopwatch.ElapsedMilliseconds}ms" +
+                $"(常駐={(_stayResident || _preload)})");
+        }
 
         form.ActivateOtherWindowForPath = ActivateOtherWindowFor;
 
@@ -799,6 +814,23 @@ internal sealed class PaneApplicationContext : ApplicationContext
     /// <summary>最後のウィンドウを閉じても常駐するか(B-1、設定 quitOnLastWindowClosed)。</summary>
     private bool IsResident() => _stayResident || !SettingsService.Load().QuitOnLastWindowClosed;
 
+    /// <summary>
+    /// ログオン時の自動起動(--preload)が、先に手動で起動されたこのプロセスに負けたとき、
+    /// 「最後のウィンドウを閉じても常駐してほしい」と頼まれた(SingleInstanceProtocol参照)。
+    /// ウィンドウは開かない。以後は、最後のウィンドウを閉じても終わらず、通知領域のアイコンも残る。
+    /// </summary>
+    public void RequestStayResident()
+    {
+        if (_stayResident)
+        {
+            Logger.Write("常駐の依頼を受けたが、既に常駐する設定のため何もしない");
+            return;
+        }
+        _stayResident = true;
+        Logger.Write("ログオン時の自動起動から常駐の依頼を受けた。最後のウィンドウを閉じても終わらないようにする");
+        _trayIcon?.Refresh();
+    }
+
     /// <summary>更新のあとに開き直すファイルの一覧を設定ファイルへ控える(新しい側が読む)。</summary>
     private static void SaveReopenAfterUpdateRecord(List<string> paths)
     {
@@ -823,11 +855,17 @@ internal sealed class PaneApplicationContext : ApplicationContext
         List<string>? record = null;
         try
         {
-            SettingsService.Update(s =>
+            // 控えがあるときだけ書き換える。以前は起動のたびに、読み→書き(ディスクへ書き切る)→置き換えを
+            // 最初のウィンドウを作る前にUIスレッドで行っていた(10〜40ms、2026-12 の速度の点検)。
+            // 控えは更新の直後の1回しか無いので、ほとんどの起動では読むだけで済む。
+            if (SettingsService.Load().ReopenAfterUpdatePaths is not null)
             {
-                record = s.ReopenAfterUpdatePaths;
-                s.ReopenAfterUpdatePaths = null;
-            });
+                SettingsService.Update(s =>
+                {
+                    record = s.ReopenAfterUpdatePaths;
+                    s.ReopenAfterUpdatePaths = null;
+                });
+            }
         }
         catch (Exception ex)
         {

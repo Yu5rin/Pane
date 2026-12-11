@@ -16,6 +16,52 @@ internal static class StartupService
     private const string ValueName = "Pane";
     private const string PreloadArg = "--preload";
 
+    private const string ApprovedKeyPath = @"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
+
+    /// <summary>今の登録の状態(レジストリを読んで、判定は <see cref="StartupRegistrationLogic"/> に任せる)。</summary>
+    public static (StartupRegistrationState State, string RegisteredCommand) GetStatus()
+    {
+        string? command = null;
+        bool? approvedEnabled = null;
+        try
+        {
+            using RegistryKey? run = Registry.CurrentUser.OpenSubKey(RunKeyPath);
+            command = run?.GetValue(ValueName) as string;
+            using RegistryKey? approved = Registry.CurrentUser.OpenSubKey(ApprovedKeyPath);
+            approvedEnabled = StartupRegistrationLogic.ParseApprovedEnabled(approved?.GetValue(ValueName) as byte[]);
+        }
+        catch (Exception ex) when (ex is UnauthorizedAccessException or System.Security.SecurityException or IOException)
+        {
+            Logger.WriteException("スタートアップ登録を読めなかった", ex);
+        }
+        StartupRegistrationState state = StartupRegistrationLogic.Evaluate(command, Environment.ProcessPath, approvedEnabled);
+        return (state, command ?? "");
+    }
+
+    /// <summary>設定画面に出す説明。正常なら空文字。</summary>
+    public static string DescribeProblem() =>
+        StartupRegistrationLogic.DescribeForSettings(GetStatus().State) ?? "";
+
+    /// <summary>
+    /// 起動時の記録。ログオン時に起動しなかった・アイコンが出なかったときに、登録が原因かどうかを
+    /// ログだけで切り分けられるようにする(2026-12 の点検)。登録値のパスは既定ログでは短くする。
+    /// </summary>
+    public static void LogStatus(bool settingOn)
+    {
+        try
+        {
+            (StartupRegistrationState state, string command) = GetStatus();
+            (string exe, string args) = StartupRegistrationLogic.SplitCommand(command);
+            string shortCommand = exe.Length == 0 ? "" : PrivacyLogFormatter.ShortenPath(exe) + (args.Length > 0 ? " " + args : "");
+            Logger.Write(StartupRegistrationLogic.DescribeForLog(state, settingOn, shortCommand));
+            if (command.Length > 0) Logger.Debug($"スタートアップ登録の値(完全な形): {command}");
+        }
+        catch (Exception ex)
+        {
+            Logger.WriteException("スタートアップ登録の記録に失敗", ex);
+        }
+    }
+
     public static bool IsRegistered()
     {
         using RegistryKey? key = Registry.CurrentUser.OpenSubKey(RunKeyPath);

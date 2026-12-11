@@ -241,14 +241,20 @@ internal sealed class SettingsWindow : Form
             TryPostPendingCategory();
         }
         bool wasHidden = !Visible;
+        // 見せ直す(または初めて見せる)場合のスナップショットは、Show()の「あと」に送る。
+        // 以前はShow()の前にUIスレッドで同期的に組み立てていたので、設定ファイルの読み込み・関連付けの
+        // 現状確認(レジストリ・ディスク)・フォント一覧の待ちなどの分だけ、窓が出るのが遅れていた
+        // (2026-12 の速度の点検)。閉じた時点の内容が既に描いてあるので、先に窓を見せ、すぐあとに最新の
+        // 内容を送って描き直す。
+        bool postSnapshotAfterShow = false;
         if (wasHidden)
         {
             Size = ComputeInitialSize(owner);
             Location = ComputeCenteredLocation(owner, Size);
-            if (_webView.CoreWebView2 is not null)
-            {
-                SettingsBridge.PostSettingsSnapshot(PostToWeb);
-            }
+            postSnapshotAfterShow = _webView.CoreWebView2 is not null;
+            // 「開く操作から描画まで」の計測の起点(JSからの settings-painted で止める)
+            _revealStartTimestamp = System.Diagnostics.Stopwatch.GetTimestamp();
+            _revealKind = _webViewRevealed ? "初回または再表示(読み込み済み)" : "読み込み待ち";
         }
         // 保険: 通常はPrewarm(事前生成)またはOnLoadAsync(Loadイベント)が既に初期化を始めている
         // はずだが、両方とも間に合わなかった/取りこぼした場合に備え、ここでも同じ二重実行防止
@@ -271,6 +277,13 @@ internal sealed class SettingsWindow : Form
         if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal;
         Show();
         Activate();
+        if (postSnapshotAfterShow)
+        {
+            BeginInvoke(new MethodInvoker(() =>
+            {
+                if (!IsDisposed && _webView.CoreWebView2 is not null) SettingsBridge.PostSettingsSnapshot(PostToWeb);
+            }));
+        }
         Logger.Debug($"SettingsWindow: Reveal (既存インスタンスを表示, wasHidden={wasHidden}, 読み込み完了済み={_webViewRevealed})");
     }
 
@@ -287,6 +300,10 @@ internal sealed class SettingsWindow : Form
         Logger.Write($"SettingsWindow: カテゴリ「{_pendingCategory}」を表示するよう伝えた");
         _pendingCategory = null;
     }
+
+    /// <summary>「開く操作から描画まで」を測るための、Reveal を呼んだ時刻(0 なら測っていない)。</summary>
+    private long _revealStartTimestamp;
+    private string _revealKind = "";
 
     private void RevealWebView(bool viaFallback)
     {
@@ -345,6 +362,8 @@ internal sealed class SettingsWindow : Form
         AppSettings settings = SettingsService.Load();
         bool isDark = MainForm.ResolveIsDarkTheme(settings.Theme);
         WindowChrome.ApplyTheme(this, isDark);
+        // 開くときのWindowsの演出(約200ms)を切って、中身が見えるまでを短くする
+        WindowChrome.DisableOpenAnimation(this);
     }
 
     /// <summary>
@@ -479,6 +498,17 @@ internal sealed class SettingsWindow : Form
                 // 設定画面の初期描画(テーマ適用・内容の描画)を終えた時点で送ってくる。
                 Logger.Write($"SettingsWindow: initial-render-ready受信 ({_stopwatch.ElapsedMilliseconds}ms)");
                 RevealWebView(viaFallback: false);
+                break;
+            case "settings-painted":
+                // JS が設定を描いたあと、最初のフレームが出たときに送ってくる(src/settings-entry.js)。
+                // 開く操作(Reveal)から数えて、中身が見えるまでの時間。これまで「開く操作から中身が
+                // 見えるまで」を測るログが無く、遅さの原因を数字で追えなかった(2026-12 の速度の点検)。
+                if (_revealStartTimestamp != 0)
+                {
+                    long ms = (long)System.Diagnostics.Stopwatch.GetElapsedTime(_revealStartTimestamp).TotalMilliseconds;
+                    _revealStartTimestamp = 0;
+                    Logger.Write($"[計測] 設定画面: 開く操作から描画まで{ms}ms ({_revealKind})");
+                }
                 break;
             case "get-settings":
                 SettingsBridge.PostSettingsSnapshot(PostToWeb);

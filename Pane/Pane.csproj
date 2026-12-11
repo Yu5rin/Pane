@@ -48,16 +48,20 @@
              アセンブリへの埋め込み(下のEmbeddedResource + Pane/AppIcon.cs)へ移した。 -->
 
     <!-- 事前コンパイル(ReadyToRun)。起動時にJITでネイティブコードへ変換していた分を
-         ビルド時に済ませておき、「プロセス開始→Main到達」を短くする。
+         ビルド時に済ませておき、「プロセス開始→Main到達」と、最初のウィンドウが出るまでを短くする。
          PublishTrimmedはWinFormsがCOMマーシャリングに依存するためSDK側で無効化されており、
          こちらは併用できない。
 
-         既定はfalse。有効にすると配布物が目に見えて大きくなるため
-         (win-x64 self-contained での実測: exe 180MB→238MB、Zip 71.9MB→88.2MB)、
-         得られる短縮幅(実機の計測ログで「プロセス開始→Main到達」がどれだけ縮むか)を
-         測ったうえで判断する。切り替えは scripts\release.ps1 の -ReadyToRun スイッチ、
-         または `dotnet publish -p:PublishReadyToRun=true` で行う。 -->
-    <PublishReadyToRun>false</PublishReadyToRun>
+         【以前は「+58MBになるので見送り」としていた】(exe 180MB→238MB、Zip 71.9MB→88.2MB)。
+         2026-12 の速度の点検で、大きくなる原因を調べ直した。単一exeでは SDK が ReadyToRun を
+         「合成(composite)」にして、.NET 本体と WinRT の投影(Microsoft.Windows.SDK.NET.dll)まで
+         作り直していた。.NET 本体はもともと事前コンパイル済みで、JIT が要るのは Pane 自身のコードと
+         WebView2 のラッパーだけ。そこで合成をやめ(PublishReadyToRunComposite=false)、対象を
+         その3ファイルに絞った(下の PaneSelectiveReadyToRun)。実測(win-x64 self-contained)で
+         exe 188.9MB→190.4MB(+1.5MB)、Zip 72.7MB→73.3MB。効果(起動の短縮幅)は実機の計測ログで確かめる
+         (docs/調査記録/点検-速度2026-12.md)。外したいときは -p:PublishReadyToRun=false。 -->
+    <PublishReadyToRun>true</PublishReadyToRun>
+    <PublishReadyToRunComposite>false</PublishReadyToRunComposite>
 
     <!-- 単一exeの圧縮(EnableCompressionInSingleFile)は、測ったうえで入れていない。
          exeは180MB→75MBになるが、配布Zipの大きさはほぼ変わらない(71.4MB→71.6MB。Zipの時点で
@@ -103,6 +107,18 @@
       <DistFiles Include="$(MSBuildProjectDirectory)\..\dist\**\*.*" />
     </ItemGroup>
     <Copy SourceFiles="@(DistFiles)" DestinationFiles="@(DistFiles->'$(PublishDir)dist\%(RecursiveDir)%(Filename)%(Extension)')" SkipUnchangedFiles="true" />
+  </Target>
+
+  <!-- ReadyToRun の対象を、Pane 自身のコードと WebView2 のラッパーだけに絞る(上の説明を参照)。
+       内部のターゲット名(_PrepareForReadyToRunCompilation / _ComputeAssembliesToPostprocessOnPublish)
+       に頼っているので、SDK を上げたときは scripts/release.ps1 で exe の大きさが +2MB 程度に
+       収まっているかを確かめること(合成に戻ると 60MB 増える)。 -->
+  <Target Name="PaneSelectiveReadyToRun" BeforeTargets="_PrepareForReadyToRunCompilation" DependsOnTargets="_ComputeAssembliesToPostprocessOnPublish" Condition="'$(PublishReadyToRun)' == 'true'">
+    <ItemGroup>
+      <_PaneReadyToRunKeep Include="Pane.dll;Microsoft.Web.WebView2.Core.dll;Microsoft.Web.WebView2.WinForms.dll" />
+      <_PaneReadyToRunAll Include="@(ResolvedFileToPublish->'%(Filename)%(Extension)')" />
+      <PublishReadyToRunExclude Include="@(_PaneReadyToRunAll)" Exclude="@(_PaneReadyToRunKeep)" />
+    </ItemGroup>
   </Target>
 
 </Project>

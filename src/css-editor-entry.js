@@ -186,7 +186,7 @@ document.body.innerHTML = `
       <div class="ce-form" id="ce-form"></div>
       <div class="ce-code" id="ce-code"></div>
     </div>
-    <iframe class="ce-preview" id="ce-preview" src="css-preview.html" title="見本"></iframe>
+    <iframe class="ce-preview" id="ce-preview" title="見本"></iframe>
   </div>`;
 
 const targetEl = document.getElementById("ce-target");
@@ -195,6 +195,12 @@ const formEl = document.getElementById("ce-form");
 const saveBtn = document.getElementById("ce-save");
 const closeBtn = document.getElementById("ce-close");
 const previewEl = document.getElementById("ce-preview");
+// 見本(iframe)は、左のフォームが最初のフレームを描いたあとで読み込み始める(2026-12 の速度の点検)。
+// 見本はエディタ一式(約1MB)をこのスレッドで読み込んで実行するので、同時に始めると、フォームが
+// 出るのも操作できるのも見本が済むまで待たされていた(CPU 4倍遅の計測で約1秒)。総時間は変わらないが、
+// 先にフォームが出て、見本が一拍遅れて出る。見本からの "ready" の合図で状態を送る作りなので、
+// 読み込みを遅らせても順序は崩れない。
+requestAnimationFrame(() => setTimeout(() => { previewEl.src = "css-preview.html"; }, 0));
 
 let scope = document.documentElement.dataset.theme === "dark" ? "dark" : "light";
 let themeInfo = { theme: document.documentElement.dataset.theme, lightTheme: "default", darkTheme: "default" };

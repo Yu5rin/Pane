@@ -304,6 +304,9 @@ const DEFAULTS = {
   installedFonts: [],
   monospaceFonts: [],
   pandocAvailable: false,
+  // スタートアップ登録の食い違いの説明(C#が判定。正常なら空)。保存された設定がオンのときだけ出す。
+  startupRegistrationNote: "",
+  preloadOnStartupSaved: false,
   settingsFilePath: "",
   // ---- 「バージョン情報」カテゴリ表示専用(保存対象ではない環境情報) ----
   appVersion: "",
@@ -929,6 +932,8 @@ export function createSettings(ctx, { mode = "modal" } = {}) {
     draft.installedFonts = Array.isArray(msg.installedFonts) ? msg.installedFonts.slice() : [];
     draft.monospaceFonts = Array.isArray(msg.monospaceFonts) ? msg.monospaceFonts.slice() : [];
     draft.pandocAvailable = !!msg.pandocAvailable;
+    draft.startupRegistrationNote = typeof msg.startupRegistrationNote === "string" ? msg.startupRegistrationNote : "";
+    draft.preloadOnStartupSaved = !!msg.preloadOnStartup;
     draft.settingsFilePath = typeof msg.settingsFilePath === "string" ? msg.settingsFilePath : "";
     // 「バージョン情報」カテゴリ表示専用(保存対象ではない環境情報)。
     draft.appVersion = typeof msg.appVersion === "string" ? msg.appVersion : "";
@@ -970,6 +975,28 @@ export function createSettings(ctx, { mode = "modal" } = {}) {
     // (安全側に倒す。「まだ何も触っていない場合のみ反映する」)。
     if (dirty) return;
     applyLoadedSettings(msg);
+  }
+
+  // 起動直後など、フォント列挙・Pandoc検出が済む前に settings の応答が届いたとき、C#は待たずに
+  // 空のまま送り、済んだあとに "fonts-ready" / "pandoc-detected" で知らせてくる(Pane/SettingsBridge.cs
+  // NotifyWhenEnvironmentReady。2026-12 の速度の点検)。手元の設定(キャッシュと編集中の内容)へ
+  // 入れ替え、外観のカテゴリを開いていて、欄を操作中でなければ描き直す。
+  function handleEnvironmentLoaded(msg) {
+    const patch = (target) => {
+      if (!target) return;
+      if (msg.type === "fonts-ready") {
+        target.installedFonts = Array.isArray(msg.installedFonts) ? msg.installedFonts.slice() : [];
+        target.monospaceFonts = Array.isArray(msg.monospaceFonts) ? msg.monospaceFonts.slice() : [];
+      } else if (msg.type === "pandoc-detected") {
+        target.pandocAvailable = !!msg.available;
+      }
+    };
+    patch(settingsCache);
+    patch(draft);
+    if (msg.type === "fonts-ready" && overlay && draft && activeCategory === "appearance"
+        && !(contentEl && contentEl.contains(document.activeElement))) {
+      renderContent();
+    }
   }
 
   // fileModeOverrides({拡張子: モード})→ 編集用の行配列に変換する。
@@ -1320,6 +1347,8 @@ export function createSettings(ctx, { mode = "modal" } = {}) {
           "タスクバーの右端(時計の横)にPaneのアイコンを出します。常駐中でも動いていることが分かり、右クリックから新しい文書を開いたり、Paneを終了したりできます。")}
         ${fieldCheckbox("preloadOnStartup", "PCの起動時からあらかじめ常駐しておく(起動が速くなります)",
           "こちらは「PCの起動直後から常駐するか」の設定です(上の項目とは独立して動作します)。")}
+        ${draft.preloadOnStartupSaved && draft.startupRegistrationNote
+          ? `<p class="settings-field-desc settings-startup-warn" role="status">${escapeHtml(draft.startupRegistrationNote)}</p>` : ""}
         ${fieldCheckbox("pregenerateWindows", "設定と取扱説明書の画面をあらかじめ用意しておく(初回表示が速くなります)",
           "オフにするとメモリの使用量が約160MB減ります。初めて開くときの待ちは少し伸びます(実測で35ms→134ms)。")}
       </div>
@@ -1595,11 +1624,10 @@ export function createSettings(ctx, { mode = "modal" } = {}) {
   // 両方から同じ要素を扱えるようにする。
   function fontOptionHtml(name, selected) {
     const label = escapeHtml(name);
-    // CSS文字列(font-family: '...')としてのエスケープ→HTML属性としてのエスケープの順で行う
-    // (フォント名に ' や \ が含まれていても壊れないように)。
-    const cssName = String(name).replace(/\\/g, "\\\\").replace(/'/g, "\\'");
-    const styleAttr = escapeHtml(`font-family: '${cssName}'`);
-    return `<option value="${label}" style="${styleAttr}"${selected ? " selected" : ""}>${label}</option>`;
+    // 各項目を各書体で表示するのはやめた(2026-12 の速度の点検。利用者に選んでもらった案)。
+    // 一覧を開いた瞬間に、数百のフォント(日本語フォントは1つ数MB〜数十MB)を一斉に読み込んでいた。
+    // 選んだ書体は、下のプレビュー欄(data-font-preview-target)で確かめられる。
+    return `<option value="${label}"${selected ? " selected" : ""}>${label}</option>`;
   }
   function renderFontField(key, list, labelText, placeholder) {
     const current = draft[key] || "";
@@ -2341,5 +2369,5 @@ export function createSettings(ctx, { mode = "modal" } = {}) {
     }
   }
 
-  return { open, close: requestClose, isOpen, handleSettingsLoaded, handleSaveResult };
+  return { open, close: requestClose, isOpen, handleSettingsLoaded, handleEnvironmentLoaded, handleSaveResult };
 }
