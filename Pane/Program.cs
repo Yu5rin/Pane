@@ -9,6 +9,10 @@ internal static class Program
     [STAThread]
     private static void Main(string[] args)
     {
+        // 「プロセス開始→Main到達」の計測用に、Mainに入った時刻を最初に控えておく(準備の並べ替えで
+        // 計測の意味が変わらないように)。
+        DateTime reachedMain = DateTime.Now;
+
         // 設定・ログなどの置き場所を最初に決める(exeの隣の data。初回は以前の場所から引き継ぐ)。
         // ログの置き場所もこれで決まるので、ログを書くより前に行う(AppDataPaths参照)。
         AppDataPaths.Initialize();
@@ -24,25 +28,12 @@ internal static class Program
         };
         Application.ThreadException += (_, e) =>
             Logger.WriteException("未処理例外(UIスレッド)", e.Exception);
-        // 自分の起動行を書く前に、前回の起動で警告・エラーが出ていなかったかを読み返す
-        // (書いた後だと集計範囲が自分自身になってしまう。StartupLogReview参照)。
-        StartupLogReview.ReviewPreviousRun();
-        // argsには関連付け起動・D&D起動時のファイルの絶対パスがそのまま入る
-        // (docs/調査記録/点検-セキュリティ.md B対応。理由はPrivacyLogFormatter参照)。既定ログでは
-        // ファイル名だけにし、完全なパスは詳細ログ(Logger.Debug)にのみ残す。
-        Logger.Write($"=== Pane起動 args=[{string.Join(",", args.Select(PrivacyLogFormatter.ShortenPath))}] ===");
-        Logger.Debug($"=== Pane起動(フルパス) args=[{string.Join(",", args)}] ===");
-        LogProcessStartToMainElapsed();
-        AppDataPaths.FlushStartupNotes();
-        AppDataPaths.RepairCustomCssPath();
-        Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
-
-        // Shift_JIS(コードページ932)等のANSI系エンコーディングを使えるようにする。
-        // .NET (Core以降) は既定でこれらのコードページを同梱していないため必須。
-        Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
-
-        ApplyWebView2DefaultBackgroundColorEnvironmentVariable();
-        ApplyVerboseLoggingSetting();
+        // 2つ目以降のプロセス(既に動いているPaneへファイルを渡すだけのもの)には、ログの読み返し・
+        // 設定の読み込み・カスタムCSSの確認は要らない。以前はこれらをMutexの確認より前に行っていたので、
+        // エクスプローラーでファイルを開くたびに、渡すだけのプロセスが設定を3回読み(最初の1回は
+        // JSONの初回コストで50〜80ms)、ログの末尾を読み返していた(2026-12 の速度の点検)。
+        // 引数を読んで、更新直後の旧プロセスを待ち、Mutexを見る、までを先に行い、
+        // 1つ目のプロセスになると決まってから、下の「1つ目のプロセスだけの準備」へ進む。
 
         // コマンドライン引数でのファイル・フォルダ指定(仕様書 N-25 / F-14):
         // Pane.exe <file> / Pane.exe <folder> 。フォルダかどうかの判定は実際に開く段階
@@ -115,13 +106,21 @@ internal static class Program
         using var mutex = new Mutex(initiallyOwned: true, SingleInstance.MutexName, out bool createdNew);
         if (!createdNew)
         {
+            // 2つ目のプロセスの記録。1つ目と同じ「=== Pane起動」の行にしておく(ログの調べ方を変えないため)。
+            AppDataPaths.FlushStartupNotes();
+            Logger.Write($"=== Pane起動 args=[{string.Join(",", args.Select(PrivacyLogFormatter.ShortenPath))}] ===(既に動いているPaneがある)");
+            Logger.Debug($"=== Pane起動(フルパス) args=[{string.Join(",", args)}] ===");
             if (preload)
             {
                 // 既に他プロセスが起動済み(ユーザーが手動で起動済み、または既にpreload常駐中)
                 // なら、ログオン時のスタートアップ起動としてこれ以上何もする必要は無い。
                 // パイプ経由で新規ウィンドウを頼んでしまうと、ユーザーが見ていないログオン
                 // 直後に空のウィンドウが出てしまうため、何も送らずに終了する。
-                Logger.Write("--preload起動だが既存プロセスが起動済みのため、何もせず終了する");
+                // 先にいるPaneが手動の起動だと、常駐しないので、最後のウィンドウを閉じるとアイコンごと
+                // 終わってしまう。常駐にしてほしいと頼んでから終わる(2026-12 の点検。SingleInstanceProtocol参照)。
+                // ウィンドウは開かせない(ログオン直後に空のウィンドウが出てしまうため)。
+                bool asked = SingleInstance.TryRequestResident();
+                Logger.Write($"--preload起動だが既存プロセスが起動済みのため、ウィンドウは開かずに終了する(常駐の依頼: {(asked ? "受け付けられた" : "応答が無かった")})");
                 return;
             }
             if (SingleInstance.TrySendToExistingInstance(initialPath))
@@ -131,6 +130,27 @@ internal static class Program
             // 既存プロセスが応答しなかった(クラッシュ後の残留Mutex等)場合は、
             // 自プロセスとして通常どおり起動を続行する。
         }
+
+        // ---- ここから1つ目のプロセスだけの準備 ----
+        // 自分の起動行を書く前に、前回の起動で警告・エラーが出ていなかったかを読み返す
+        // (書いた後だと集計範囲が自分自身になってしまう。StartupLogReview参照)。
+        StartupLogReview.ReviewPreviousRun();
+        // argsには関連付け起動・D&D起動時のファイルの絶対パスがそのまま入る
+        // (docs/調査記録/点検-セキュリティ.md B対応。理由はPrivacyLogFormatter参照)。既定ログでは
+        // ファイル名だけにし、完全なパスは詳細ログ(Logger.Debug)にのみ残す。
+        Logger.Write($"=== Pane起動 args=[{string.Join(",", args.Select(PrivacyLogFormatter.ShortenPath))}] ===");
+        Logger.Debug($"=== Pane起動(フルパス) args=[{string.Join(",", args)}] ===");
+        LogProcessStartToMainElapsed(reachedMain);
+        AppDataPaths.FlushStartupNotes();
+        AppDataPaths.RepairCustomCssPath();
+        Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
+
+        // Shift_JIS(コードページ932)等のANSI系エンコーディングを使えるようにする。
+        // .NET (Core以降) は既定でこれらのコードページを同梱していないため必須。
+        Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
+
+        ApplyWebView2DefaultBackgroundColorEnvironmentVariable();
+        ApplyVerboseLoggingSetting();
 
         ApplicationConfiguration.Initialize();
 
@@ -146,6 +166,16 @@ internal static class Program
             SynchronizationContext.SetSynchronizationContext(new WindowsFormsSynchronizationContext());
         }
 
+        // WebView2環境の生成を、ウィンドウを作るより前から始めておく(2026-12 の速度の点検)。
+        // 以前は、ウィンドウの構築・テーマ色の窓の表示が終わったあと(MainForm.OnLoadAsync)で
+        // 初めて始まり、その間WebView2の準備が止まっていた。ここで始めれば、下の準備(設定の読み込み・
+        // ウィンドウの構築)と並行して進む。常駐(--preload)では既にそうしていた経路を、通常の起動にも
+        // 広げたもの。失敗したときは、ウィンドウを開く側(MainForm.OnLoadAsync)が改めて作り直すので、
+        // ここでは記録するだけにする。生成は排他制御つきで1回だけ(EnsureEnvironmentAsync)。
+        _ = MainForm.EnsureEnvironmentAsync().ContinueWith(
+            t => Logger.WriteException("起動直後のWebView2環境の事前生成に失敗(ウィンドウを開くときに改めて試す)", t.Exception!),
+            TaskContinuationOptions.OnlyOnFaulted);
+
         // 前回の更新で退避した古いファイル(Pane.exe.pane-old / dist.pane-old)を片付ける。
         // 起動時間に影響させないためバックグラウンドで行う(dist.pane-oldの再帰削除は
         // 数十MB分になることがある)。失敗しても次回の起動でまた試す(UpdateService参照)。
@@ -154,6 +184,9 @@ internal static class Program
         // 古いログファイルも同じくバックグラウンドで片付ける。ログは日付ごとに増え続けるため、
         // 消す仕組みが無いと使った日数ぶん溜まったままになる(StartupLogReview.CleanupOldLogs参照)。
         Task.Run(StartupLogReview.CleanupOldLogs);
+
+        // スタートアップ登録の状態を記録しておく(ログオン時に起動しなかったときの切り分け用)。
+        Task.Run(() => StartupService.LogStatus(SettingsService.Load().PreloadOnStartup));
 
         // 設定ウィンドウが必要とする重い情報を、要求される前に用意しておく。
         Task.Run(WarmUpForSettingsWindow);
@@ -170,14 +203,21 @@ internal static class Program
         PaneApplicationContext? context = null;
         var requestedBeforeReady = new List<string?>();
         var server = new SingleInstanceServer(SynchronizationContext.Current!);
+        bool residentRequestedBeforeReady = false;
         server.FileRequested += path =>
         {
             if (context is null) { requestedBeforeReady.Add(path); return; }
             context.OpenWindowFromPipeRequest(path);
         };
+        server.ResidentRequested += () =>
+        {
+            if (context is null) { residentRequestedBeforeReady = true; return; }
+            context.RequestStayResident();
+        };
         server.Start();
 
         context = new PaneApplicationContext(initialPath, preload, stayResident);
+        if (residentRequestedBeforeReady) context.RequestStayResident();
         foreach (string? path in requestedBeforeReady) context.OpenWindowFromPipeRequest(path);
         requestedBeforeReady.Clear();
 
@@ -257,13 +297,13 @@ internal static class Program
     /// ここが大きければ原因は起動時の展開・ランタイム側、小さければ原因はMain到達後
     /// (=MainForm構築中の[計測]行を見る)と切り分けられる。取得に失敗しても起動は続行する。
     /// </summary>
-    private static void LogProcessStartToMainElapsed()
+    private static void LogProcessStartToMainElapsed(DateTime reachedMain)
     {
         try
         {
             using Process process = Process.GetCurrentProcess();
             DateTime startTime = process.StartTime;
-            double elapsedMs = (DateTime.Now - startTime).TotalMilliseconds;
+            double elapsedMs = (reachedMain - startTime).TotalMilliseconds;
             Logger.Write($"[計測] プロセス開始→Main到達: {elapsedMs:F0}ms (プロセス開始={startTime:HH:mm:ss.fff})");
         }
         catch (Exception ex)

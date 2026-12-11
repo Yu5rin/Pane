@@ -667,6 +667,18 @@ internal sealed class MainForm : Form
     ///       ウィンドウがテーマ色一色で固まって見えてしまう)。
     /// どちらが先に来ても、2回目以降は<see cref="_webViewRevealed"/>で二重処理を防ぐ。
     /// </summary>
+    /// <summary>
+    /// 枠(メニューバー・ステータスバー)だけ先にWebView2を見せる。<see cref="RevealWebView"/> と違い、
+    /// フォールバックタイマーは止めず、<see cref="ReadyToUse"/> も出さない(本文が描けるまでは「使える」ではない)。
+    /// </summary>
+    private void ShowWebViewEarly()
+    {
+        if (_webViewRevealed || _webView.Visible) return;
+        _webView.Visible = true;
+        if (Form.ActiveForm == this) _webView.Focus();
+        Logger.Write("WebView2を表示(枠だけ先に。skeleton-ready受信。本文はこのあと)");
+    }
+
     private void RevealWebView(bool viaFallback)
     {
         if (_webViewRevealed) return;
@@ -960,7 +972,12 @@ internal sealed class MainForm : Form
             // 更新直後の再起動でこれが起きたが、ログには「OnLoadAsync開始」までしか残らず
             // 何が起きたのか分からなかった。返るまでに時間がかかっている場合はその事実を
             // 記録しておき、次に起きたときに切り分けられるようにする。
-            Task<CoreWebView2Environment> creating = CoreWebView2Environment.CreateAsync(userDataFolder: userDataFolder);
+            // 追跡防止(Tracking Prevention)は切る。公式の説明では「既知の安全な内容しか表示しない
+            // アプリは切ってよく、関連する処理を省けて速くなる」とされている(2026-12 の速度の点検)。
+            // Pane が表示するのは自分の画面(dist)と利用者の文書で、閲覧履歴に基づく追跡の対象になる
+            // サイトを巡回する機能は無い。環境はこの1か所で作って全ウィンドウが共有する。
+            var options = new CoreWebView2EnvironmentOptions { EnableTrackingPrevention = false };
+            Task<CoreWebView2Environment> creating = CoreWebView2Environment.CreateAsync(userDataFolder: userDataFolder, options: options);
             var stopwatch = System.Diagnostics.Stopwatch.StartNew();
             if (await Task.WhenAny(creating, Task.Delay(5000)) != creating)
             {
@@ -1528,6 +1545,12 @@ internal sealed class MainForm : Form
                 // サイドバーへ読み込む(仕様書 一般 startupFolderPath)。自動保存タイマーの起動可否・間隔は
                 // PostCapabilities内のApplyAutoSaveSettingsで設定済み(autoSaveEnabled=falseなら動かさない)。
                 if (_initialFolderPath is not null) _ = LoadFolderAsync(_initialFolderPath);
+                break;
+            case "skeleton-ready":
+                // メニューバー・ステータスバーの骨組みができた。本文はまだなので、枠だけ先に見せる
+                // (2026-12 の速度の点検。利用者が選んだ案)。ReadyToUse(使える状態)はここでは出さず、
+                // 本文まで描けた initial-render-ready で出す(計測や事前生成の合図の意味を変えないため)。
+                ShowWebViewEarly();
                 break;
             case "initial-render-ready":
                 // 起動時の白フラッシュ対策(新方式)の本体。JS側(src/main.js)がテーマ・
@@ -3136,6 +3159,27 @@ internal sealed class MainForm : Form
         Text = $"{readOnlyMark}{suppressMark}{name}{dirtyMark} - Pane";
     }
 
+    /// <summary>Pandocの検出をスレッドプールで行い、終わったらこの画面へ知らせる(PostCapabilities参照)。</summary>
+    private void StartPandocDetectionAndNotify()
+    {
+        _ = Task.Run(() =>
+        {
+            bool available = SettingsBridge.DetectPandocAvailable();
+            try
+            {
+                if (IsDisposed || !IsHandleCreated) return;
+                BeginInvoke(new MethodInvoker(() =>
+                {
+                    if (!IsDisposed) PostToWeb(new { type = "pandoc-detected", available });
+                }));
+            }
+            catch (Exception ex) when (ex is InvalidOperationException or ObjectDisposedException)
+            {
+                // 検出の間にウィンドウが閉じられた。知らせる相手がいないだけ。
+            }
+        });
+    }
+
     private void PostToWeb(object message)
     {
         // フォルダ走査・グローバル検索等の非同期処理は、ウィンドウを閉じた後に完了して
@@ -3931,6 +3975,7 @@ internal sealed class MainForm : Form
     /// </summary>
     internal void PostCapabilities()
     {
+        if (SettingsBridge.PandocAvailableIfKnown() is null) StartPandocDetectionAndNotify();
         AppSettings settings = SettingsService.Load();
         ApplyAutoSaveSettings(settings);
         ApplyTitleBarTheme(settings); // 設定の再配信(テーマ変更含む)のたびにタイトルバーも塗り直す
@@ -4037,7 +4082,10 @@ internal sealed class MainForm : Form
             exportShowSaveDialog = settings.ExportShowSaveDialog,
             exportMathAs = settings.ExportMathAs,
             exportReadYamlFrontMatter = settings.ExportReadYamlFrontMatter,
-            pandocAvailable = SettingsBridge.DetectPandocAvailable(),
+            // 検出が済んでいなければ false で先へ進み、済んだら "pandoc-detected" で知らせる。
+            // ここで検出を待つと、UIスレッドが外部プロセスの起動(最大3秒)を待つことになり、
+            // 最初のウィンドウに文字が打てるまでが遅れる(2026-12 の速度の点検)。
+            pandocAvailable = SettingsBridge.PandocAvailableIfKnown() ?? false,
 
             // ---- 外観 ----
             lightTheme = settings.LightTheme,

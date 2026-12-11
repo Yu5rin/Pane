@@ -24,6 +24,10 @@ await page.addInitScript(() => {
 });
 await page.goto("http://localhost:8130/index.html");
 await page.waitForTimeout(700);
+// C#は ready のあと、設定(apply-settings)と文書の両方を必ず送る。このスイートは文書(file-opened)しか
+// 送っていなかったが、2026-12 から、本文のエリアは両方が届くまで隠している(src/main.js の skeleton-ready。
+// 隠れている間は innerText が空になる)ので、実際の手順どおり apply-settings も送る。
+await page.evaluate(() => window.__reply({ type: "apply-settings" }));
 
 const SAMPLE = [
   "# 見出し1",

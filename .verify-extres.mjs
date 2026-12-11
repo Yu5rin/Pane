@@ -194,7 +194,8 @@ async function statusRemoteBlockedHidden(page) {
   }));
   ok("(D) loadRemoteResources:trueなら最初からプレースホルダにならない", !widget.blocked, JSON.stringify(widget));
   ok("(D) loadRemoteResources:trueなら最初から<img>要素がある", widget.hasImg);
-  ok("(D) loadRemoteResources:trueなら最初からリクエストが発生する", countRequestsTo(page, "blocked.example.test") === 1);
+  ok("(D) loadRemoteResources:trueなら最初からリクエストが発生する", countRequestsTo(page, "blocked.example.test") === 1,
+    JSON.stringify(page.__requestLog));
   ok("(D) 設定でONの間はステータスバーの表示も出ない", (await statusRemoteBlockedHidden(page)) === true);
   await page.close();
 }

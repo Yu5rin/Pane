@@ -396,6 +396,41 @@ internal static class FileAssociationService
     /// 新ProgIDへ上書きする(冪等な処理のため無害)。
     /// 呼び出し側は成功した場合、desiredをそのままAppSettings.AssociatedExtensionsへ保存すること。
     /// </summary>
+    /// <summary>
+    /// 保存しようとしている関連付けが、既にその状態で登録済みか。そうなら <see cref="Apply"/> を省ける。
+    ///
+    /// 【なぜ要るか】(2026-12 の速度の点検) 設定の保存は、関連付けを変えていなくても(フォントの大きさを
+    /// 変えただけでも)毎回 Apply を通り、最大229拡張子ぶんのレジストリの書き込みと、エクスプローラーへの
+    /// 同期の通知(SHChangeNotify + FLUSH)を行っていた。保存から画面が閉じるまでが数百ms〜秒かかり、
+    /// 通知のたびにデスクトップのアイコンがちらついた。
+    /// 「登録する拡張子が前回と同じ」で、その全部が「今のこのexe」を指す Pane の ProgID に向いていれば、
+    /// 書き直しても結果は変わらない(拡張子の既定値を他のアプリに取られていた場合は、ここで false になり、
+    /// 従来どおり Apply が登録し直す)。登録が空のまま(何も登録していない・していなかった)も、省ける。
+    /// </summary>
+    public static bool IsAlreadyApplied(IReadOnlyCollection<string> desired, IReadOnlyCollection<string> previous)
+    {
+        HashSet<string> desiredSet = Normalize(desired);
+        if (!desiredSet.SetEquals(Normalize(previous))) return false;
+        if (desiredSet.Count == 0) return true;
+
+        try
+        {
+            foreach (string ext in desiredSet)
+            {
+                using RegistryKey? extKey = Registry.CurrentUser.OpenSubKey($@"Software\Classes\.{ext}");
+                if (!string.Equals(extKey?.GetValue(string.Empty) as string, ProgIdFor(ext), StringComparison.Ordinal)) return false;
+            }
+        }
+        catch (Exception ex)
+        {
+            Logger.WriteException("FileAssociationService.IsAlreadyApplied: 拡張子の既定値を読めなかった(登録し直す)", ex);
+            return false;
+        }
+
+        AssociationTarget target = GetCurrentTarget(desiredSet);
+        return target.Status == "same" && target.ExtensionCount == desiredSet.Count;
+    }
+
     public static void Apply(IReadOnlyCollection<string> desired, IReadOnlyCollection<string> previous)
     {
         HashSet<string> desiredSet = Normalize(desired);

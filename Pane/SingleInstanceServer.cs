@@ -31,6 +31,10 @@ internal sealed class SingleInstanceServer
     /// <summary>UIスレッド上で発火する。引数は開くべきファイルパス(nullなら新規ウィンドウ)。</summary>
     public event Action<string?>? FileRequested;
 
+    /// <summary>「最後のウィンドウを閉じても常駐してほしい」という依頼を受けた(<see cref="SingleInstanceProtocol"/>)。
+    /// UIスレッドで呼ばれる。ウィンドウは開かない。</summary>
+    public event Action? ResidentRequested;
+
     public SingleInstanceServer(SynchronizationContext uiContext)
     {
         _uiContext = uiContext;
@@ -66,6 +70,16 @@ internal sealed class SingleInstanceServer
                 await writer.WriteLineAsync(Environment.ProcessId.ToString()).ConfigureAwait(false);
 
                 string? line = await reader.ReadLineAsync(token).ConfigureAwait(false);
+                if (SingleInstanceProtocol.IsResidentRequest(line))
+                {
+                    _uiContext.Post(_ =>
+                    {
+                        try { ResidentRequested?.Invoke(); }
+                        catch (Exception ex) { Logger.WriteException("SingleInstanceServer: ResidentRequested処理中の例外", ex); }
+                    }, null);
+                    await writer.WriteLineAsync("OK").ConfigureAwait(false);
+                    continue;
+                }
                 string? path = string.IsNullOrEmpty(line) ? null : line;
 
                 // 不具合修正: 従来はPost直後にACKを返していたため、UIスレッドがまだ

@@ -22,10 +22,10 @@
 // load は @codemirror/lang-* 等への動的import式を「クロージャとして」保持しているだけで、
 // このモジュール自体を読み込んだだけでは一切実行・解決されない。そのため
 // ブラウザ専用パッケージが read できるかどうかを Node 側は気にする必要はない。
-// ただし StreamLanguage.define(...) の形を作るために本ファイル冒頭で
-// "@codemirror/language" を静的importしている点だけは、読み込み元(Node/バンドラ)
-// 双方でこのパッケージ自体は解決できる必要がある(package.json の dependencies に
-// 既に含まれており、CJS/ESM 両方のエントリを持つため問題にならない)。
+// StreamLanguage.define(...) の形を作る "@codemirror/language" は、load の中で動的importする
+// (下の defineStream)。以前は本ファイル冒頭で静的importしていたため、このファイルを読む
+// 設定画面のバンドルにCodeMirror本体(約400KB)が巻き込まれ、設定画面の読み込みが重くなっていた
+// (2026-12 の速度の点検。settings-entry.js の「CodeMirrorは巻き込まれない」という説明と食い違っていた)。
 //
 // 拡張子の「ドットファイル」対応について(2026-08 拡張子網羅の見直しで確認):
 //
@@ -64,7 +64,9 @@
 // “実際に "." を伴うファイル名の末尾” として使われる実務上の命名慣習
 // (例: VSCode Docker拡張機能が認識する "*.dockerfile" 等)には引き続き有効に
 // 効くためであり、詳細は各エントリのコメントを参照。
-import { StreamLanguage } from "@codemirror/language";
+// legacy-modes の定義を StreamLanguage にする。"@codemirror/language" は、ここ(load が呼ばれたとき)
+// で初めて読み込む。ファイルの先頭で静的importしてはいけない(上の説明を参照)。
+const defineStream = (mode) => import("@codemirror/language").then((lang) => lang.StreamLanguage.define(mode));
 
 // カテゴリID→日本語表示名。設定画面の3階層チェックボックスの最上位に使う。
 export const CATEGORIES = {
@@ -182,7 +184,7 @@ export const FILE_TYPES = [
     label: "C#",
     category: "programming",
     extensions: ["cs", "csx"],
-    load: () => import("@codemirror/legacy-modes/mode/clike").then((m) => StreamLanguage.define(m.csharp)),
+    load: () => import("@codemirror/legacy-modes/mode/clike").then((m) => defineStream(m.csharp)),
   },
   {
     id: "objectivec",
@@ -198,14 +200,14 @@ export const FILE_TYPES = [
     //   - 存在しないモードを無理に割り当てるより、実在するObjective-C側に倒す方が
     //     安全(壊れたハイライトより「対応言語ではない」方がまし)。
     extensions: ["m", "mm"],
-    load: () => import("@codemirror/legacy-modes/mode/clike").then((m) => StreamLanguage.define(m.objectiveC)),
+    load: () => import("@codemirror/legacy-modes/mode/clike").then((m) => defineStream(m.objectiveC)),
   },
   {
     id: "go",
     label: "Go",
     category: "programming",
     extensions: ["go"],
-    load: () => import("@codemirror/legacy-modes/mode/go").then((m) => StreamLanguage.define(m.go)),
+    load: () => import("@codemirror/legacy-modes/mode/go").then((m) => defineStream(m.go)),
   },
   {
     id: "rust",
@@ -223,7 +225,7 @@ export const FILE_TYPES = [
     // (本ファイル冒頭のコメント参照)。「foo.gemfile」のような "." を伴う
     // 命名や設定画面の一覧に出す目的で、それでも登録しておく。
     extensions: ["rb", "rake", "gemspec", "gemfile", "rakefile"],
-    load: () => import("@codemirror/legacy-modes/mode/ruby").then((m) => StreamLanguage.define(m.ruby)),
+    load: () => import("@codemirror/legacy-modes/mode/ruby").then((m) => defineStream(m.ruby)),
   },
   {
     id: "php",
@@ -242,21 +244,21 @@ export const FILE_TYPES = [
     //   - Prolog用のCodeMirrorモードは @codemirror/lang-* にも legacy-modes にも
     //     存在せず、そもそも代替の当てが無い。
     extensions: ["pl", "pm", "t"],
-    load: () => import("@codemirror/legacy-modes/mode/perl").then((m) => StreamLanguage.define(m.perl)),
+    load: () => import("@codemirror/legacy-modes/mode/perl").then((m) => defineStream(m.perl)),
   },
   {
     id: "swift",
     label: "Swift",
     category: "programming",
     extensions: ["swift"],
-    load: () => import("@codemirror/legacy-modes/mode/swift").then((m) => StreamLanguage.define(m.swift)),
+    load: () => import("@codemirror/legacy-modes/mode/swift").then((m) => defineStream(m.swift)),
   },
   {
     id: "kotlin",
     label: "Kotlin",
     category: "programming",
     extensions: ["kt", "kts"],
-    load: () => import("@codemirror/legacy-modes/mode/clike").then((m) => StreamLanguage.define(m.kotlin)),
+    load: () => import("@codemirror/legacy-modes/mode/clike").then((m) => defineStream(m.kotlin)),
   },
   {
     id: "scala",
@@ -264,119 +266,119 @@ export const FILE_TYPES = [
     category: "programming",
     // sbt: Scalaで書かれたsbtのビルド定義ファイル。文法はScala本体と同じ。
     extensions: ["scala", "sc", "sbt"],
-    load: () => import("@codemirror/legacy-modes/mode/clike").then((m) => StreamLanguage.define(m.scala)),
+    load: () => import("@codemirror/legacy-modes/mode/clike").then((m) => defineStream(m.scala)),
   },
   {
     id: "vb",
     label: "Visual Basic",
     category: "programming",
     extensions: ["vb"],
-    load: () => import("@codemirror/legacy-modes/mode/vb").then((m) => StreamLanguage.define(m.vb)),
+    load: () => import("@codemirror/legacy-modes/mode/vb").then((m) => defineStream(m.vb)),
   },
   {
     id: "vbscript",
     label: "VBScript",
     category: "programming",
     extensions: ["vbs"],
-    load: () => import("@codemirror/legacy-modes/mode/vbscript").then((m) => StreamLanguage.define(m.vbScript)),
+    load: () => import("@codemirror/legacy-modes/mode/vbscript").then((m) => defineStream(m.vbScript)),
   },
   {
     id: "lua",
     label: "Lua",
     category: "programming",
     extensions: ["lua"],
-    load: () => import("@codemirror/legacy-modes/mode/lua").then((m) => StreamLanguage.define(m.lua)),
+    load: () => import("@codemirror/legacy-modes/mode/lua").then((m) => defineStream(m.lua)),
   },
   {
     id: "r",
     label: "R",
     category: "programming",
     extensions: ["r"],
-    load: () => import("@codemirror/legacy-modes/mode/r").then((m) => StreamLanguage.define(m.r)),
+    load: () => import("@codemirror/legacy-modes/mode/r").then((m) => defineStream(m.r)),
   },
   {
     id: "julia",
     label: "Julia",
     category: "programming",
     extensions: ["jl"],
-    load: () => import("@codemirror/legacy-modes/mode/julia").then((m) => StreamLanguage.define(m.julia)),
+    load: () => import("@codemirror/legacy-modes/mode/julia").then((m) => defineStream(m.julia)),
   },
   {
     id: "haskell",
     label: "Haskell",
     category: "programming",
     extensions: ["hs", "lhs"],
-    load: () => import("@codemirror/legacy-modes/mode/haskell").then((m) => StreamLanguage.define(m.haskell)),
+    load: () => import("@codemirror/legacy-modes/mode/haskell").then((m) => defineStream(m.haskell)),
   },
   {
     id: "erlang",
     label: "Erlang",
     category: "programming",
     extensions: ["erl", "hrl"],
-    load: () => import("@codemirror/legacy-modes/mode/erlang").then((m) => StreamLanguage.define(m.erlang)),
+    load: () => import("@codemirror/legacy-modes/mode/erlang").then((m) => defineStream(m.erlang)),
   },
   {
     id: "clojure",
     label: "Clojure",
     category: "programming",
     extensions: ["clj", "cljs", "cljc", "edn"],
-    load: () => import("@codemirror/legacy-modes/mode/clojure").then((m) => StreamLanguage.define(m.clojure)),
+    load: () => import("@codemirror/legacy-modes/mode/clojure").then((m) => defineStream(m.clojure)),
   },
   {
     id: "commonlisp",
     label: "Common Lisp",
     category: "programming",
     extensions: ["lisp", "cl", "el"],
-    load: () => import("@codemirror/legacy-modes/mode/commonlisp").then((m) => StreamLanguage.define(m.commonLisp)),
+    load: () => import("@codemirror/legacy-modes/mode/commonlisp").then((m) => defineStream(m.commonLisp)),
   },
   {
     id: "scheme",
     label: "Scheme",
     category: "programming",
     extensions: ["scm", "ss"],
-    load: () => import("@codemirror/legacy-modes/mode/scheme").then((m) => StreamLanguage.define(m.scheme)),
+    load: () => import("@codemirror/legacy-modes/mode/scheme").then((m) => defineStream(m.scheme)),
   },
   {
     id: "groovy",
     label: "Groovy",
     category: "programming",
     extensions: ["groovy", "gradle"],
-    load: () => import("@codemirror/legacy-modes/mode/groovy").then((m) => StreamLanguage.define(m.groovy)),
+    load: () => import("@codemirror/legacy-modes/mode/groovy").then((m) => defineStream(m.groovy)),
   },
   {
     id: "coffeescript",
     label: "CoffeeScript",
     category: "programming",
     extensions: ["coffee"],
-    load: () => import("@codemirror/legacy-modes/mode/coffeescript").then((m) => StreamLanguage.define(m.coffeeScript)),
+    load: () => import("@codemirror/legacy-modes/mode/coffeescript").then((m) => defineStream(m.coffeeScript)),
   },
   {
     id: "pascal",
     label: "Pascal",
     category: "programming",
     extensions: ["pas", "pp"],
-    load: () => import("@codemirror/legacy-modes/mode/pascal").then((m) => StreamLanguage.define(m.pascal)),
+    load: () => import("@codemirror/legacy-modes/mode/pascal").then((m) => defineStream(m.pascal)),
   },
   {
     id: "fortran",
     label: "Fortran",
     category: "programming",
     extensions: ["f", "f90", "f95", "f03"],
-    load: () => import("@codemirror/legacy-modes/mode/fortran").then((m) => StreamLanguage.define(m.fortran)),
+    load: () => import("@codemirror/legacy-modes/mode/fortran").then((m) => defineStream(m.fortran)),
   },
   {
     id: "cobol",
     label: "COBOL",
     category: "programming",
     extensions: ["cob", "cbl", "cpy"],
-    load: () => import("@codemirror/legacy-modes/mode/cobol").then((m) => StreamLanguage.define(m.cobol)),
+    load: () => import("@codemirror/legacy-modes/mode/cobol").then((m) => defineStream(m.cobol)),
   },
   {
     id: "tcl",
     label: "Tcl",
     category: "programming",
     extensions: ["tcl"],
-    load: () => import("@codemirror/legacy-modes/mode/tcl").then((m) => StreamLanguage.define(m.tcl)),
+    load: () => import("@codemirror/legacy-modes/mode/tcl").then((m) => defineStream(m.tcl)),
   },
   {
     id: "verilog",
@@ -389,42 +391,42 @@ export const FILE_TYPES = [
     //     存在せず、そもそも代替の当てが無い。
     //   - ハードウェア記述言語としてのVerilogの方が実務での遭遇頻度が高い。
     extensions: ["v", "sv", "svh"],
-    load: () => import("@codemirror/legacy-modes/mode/verilog").then((m) => StreamLanguage.define(m.verilog)),
+    load: () => import("@codemirror/legacy-modes/mode/verilog").then((m) => defineStream(m.verilog)),
   },
   {
     id: "vhdl",
     label: "VHDL",
     category: "programming",
     extensions: ["vhd", "vhdl"],
-    load: () => import("@codemirror/legacy-modes/mode/vhdl").then((m) => StreamLanguage.define(m.vhdl)),
+    load: () => import("@codemirror/legacy-modes/mode/vhdl").then((m) => defineStream(m.vhdl)),
   },
   {
     id: "asm",
     label: "アセンブリ",
     category: "programming",
     extensions: ["s", "asm"],
-    load: () => import("@codemirror/legacy-modes/mode/gas").then((m) => StreamLanguage.define(m.gas)),
+    load: () => import("@codemirror/legacy-modes/mode/gas").then((m) => defineStream(m.gas)),
   },
   {
     id: "d",
     label: "D",
     category: "programming",
     extensions: ["d"],
-    load: () => import("@codemirror/legacy-modes/mode/d").then((m) => StreamLanguage.define(m.d)),
+    load: () => import("@codemirror/legacy-modes/mode/d").then((m) => defineStream(m.d)),
   },
   {
     id: "crystal",
     label: "Crystal",
     category: "programming",
     extensions: ["cr"],
-    load: () => import("@codemirror/legacy-modes/mode/crystal").then((m) => StreamLanguage.define(m.crystal)),
+    load: () => import("@codemirror/legacy-modes/mode/crystal").then((m) => defineStream(m.crystal)),
   },
   {
     id: "elm",
     label: "Elm",
     category: "programming",
     extensions: ["elm"],
-    load: () => import("@codemirror/legacy-modes/mode/elm").then((m) => StreamLanguage.define(m.elm)),
+    load: () => import("@codemirror/legacy-modes/mode/elm").then((m) => defineStream(m.elm)),
   },
   {
     // OCaml と F# は legacy-modes/mllike では別関数(oCaml/fSharp)として提供されており、
@@ -435,14 +437,14 @@ export const FILE_TYPES = [
     label: "OCaml",
     category: "programming",
     extensions: ["ml", "mli"],
-    load: () => import("@codemirror/legacy-modes/mode/mllike").then((m) => StreamLanguage.define(m.oCaml)),
+    load: () => import("@codemirror/legacy-modes/mode/mllike").then((m) => defineStream(m.oCaml)),
   },
   {
     id: "fsharp",
     label: "F#",
     category: "programming",
     extensions: ["fs", "fsi", "fsx"],
-    load: () => import("@codemirror/legacy-modes/mode/mllike").then((m) => StreamLanguage.define(m.fSharp)),
+    load: () => import("@codemirror/legacy-modes/mode/mllike").then((m) => defineStream(m.fSharp)),
   },
   {
     id: "starlark",
@@ -486,14 +488,14 @@ export const FILE_TYPES = [
     label: "シェルスクリプト",
     category: "script",
     extensions: ["sh", "bash", "zsh", "ksh", "fish"],
-    load: () => import("@codemirror/legacy-modes/mode/shell").then((m) => StreamLanguage.define(m.shell)),
+    load: () => import("@codemirror/legacy-modes/mode/shell").then((m) => defineStream(m.shell)),
   },
   {
     id: "powershell",
     label: "PowerShell",
     category: "script",
     extensions: ["ps1", "psm1", "psd1"],
-    load: () => import("@codemirror/legacy-modes/mode/powershell").then((m) => StreamLanguage.define(m.powerShell)),
+    load: () => import("@codemirror/legacy-modes/mode/powershell").then((m) => defineStream(m.powerShell)),
   },
   {
     id: "batch",
@@ -502,7 +504,7 @@ export const FILE_TYPES = [
     extensions: ["bat", "cmd"],
     // @codemirror/lang-* にも legacy-modes にもBatch用のモードが存在しないため、
     // 既存の自作モード(src/lang-batch.js)をそのまま使い続ける。
-    load: () => import("./lang-batch.js").then((m) => StreamLanguage.define(m.batch)),
+    load: () => import("./lang-batch.js").then((m) => defineStream(m.batch)),
   },
   {
     id: "makefile",
@@ -515,7 +517,7 @@ export const FILE_TYPES = [
     extensions: ["mk", "make", "makefile", "mak"],
     // legacy-modes に Makefile 専用モードが無いため、仕様書の指示どおりシェルの
     // ストリームモードで代用する(タブ区切りのコマンド部分だけでも色が付けば十分)。
-    load: () => import("@codemirror/legacy-modes/mode/shell").then((m) => StreamLanguage.define(m.shell)),
+    load: () => import("@codemirror/legacy-modes/mode/shell").then((m) => defineStream(m.shell)),
   },
   {
     id: "dockerfile",
@@ -526,14 +528,14 @@ export const FILE_TYPES = [
     // ような "." を伴う命名(VSCodeのDocker拡張機能等が認識する慣習)には効くため、
     // 元から登録されていたこのエントリをそのまま維持する。
     extensions: ["dockerfile"],
-    load: () => import("@codemirror/legacy-modes/mode/dockerfile").then((m) => StreamLanguage.define(m.dockerFile)),
+    load: () => import("@codemirror/legacy-modes/mode/dockerfile").then((m) => defineStream(m.dockerFile)),
   },
   {
     id: "cmake",
     label: "CMake",
     category: "script",
     extensions: ["cmake"],
-    load: () => import("@codemirror/legacy-modes/mode/cmake").then((m) => StreamLanguage.define(m.cmake)),
+    load: () => import("@codemirror/legacy-modes/mode/cmake").then((m) => defineStream(m.cmake)),
   },
   {
     id: "ninja",
@@ -570,21 +572,21 @@ export const FILE_TYPES = [
     label: "SCSS/Sass",
     category: "markup",
     extensions: ["scss", "sass"],
-    load: () => import("@codemirror/legacy-modes/mode/sass").then((m) => StreamLanguage.define(m.sass)),
+    load: () => import("@codemirror/legacy-modes/mode/sass").then((m) => defineStream(m.sass)),
   },
   {
     id: "less",
     label: "Less",
     category: "markup",
     extensions: ["less"],
-    load: () => import("@codemirror/legacy-modes/mode/css").then((m) => StreamLanguage.define(m.less)),
+    load: () => import("@codemirror/legacy-modes/mode/css").then((m) => defineStream(m.less)),
   },
   {
     id: "stylus",
     label: "Stylus",
     category: "markup",
     extensions: ["styl"],
-    load: () => import("@codemirror/legacy-modes/mode/stylus").then((m) => StreamLanguage.define(m.stylus)),
+    load: () => import("@codemirror/legacy-modes/mode/stylus").then((m) => defineStream(m.stylus)),
   },
   {
     id: "xml",
@@ -598,21 +600,21 @@ export const FILE_TYPES = [
     label: "Pug",
     category: "markup",
     extensions: ["pug", "jade"],
-    load: () => import("@codemirror/legacy-modes/mode/pug").then((m) => StreamLanguage.define(m.pug)),
+    load: () => import("@codemirror/legacy-modes/mode/pug").then((m) => defineStream(m.pug)),
   },
   {
     id: "latex",
     label: "LaTeX",
     category: "markup",
     extensions: ["tex", "latex", "sty", "cls"],
-    load: () => import("@codemirror/legacy-modes/mode/stex").then((m) => StreamLanguage.define(m.stex)),
+    load: () => import("@codemirror/legacy-modes/mode/stex").then((m) => defineStream(m.stex)),
   },
   {
     id: "textile",
     label: "Textile",
     category: "markup",
     extensions: ["textile"],
-    load: () => import("@codemirror/legacy-modes/mode/textile").then((m) => StreamLanguage.define(m.textile)),
+    load: () => import("@codemirror/legacy-modes/mode/textile").then((m) => defineStream(m.textile)),
   },
   {
     id: "xaml",
@@ -669,7 +671,7 @@ export const FILE_TYPES = [
     // 互いに近縁なテンプレート言語。専用モードがLiquid/Twigには無いため、
     // legacy-modesのJinja2モードで代用する(構文が近く実用上問題が少ない)。
     extensions: ["jinja", "jinja2", "j2", "twig", "liquid"],
-    load: () => import("@codemirror/legacy-modes/mode/jinja2").then((m) => StreamLanguage.define(m.jinja2)),
+    load: () => import("@codemirror/legacy-modes/mode/jinja2").then((m) => defineStream(m.jinja2)),
   },
 
   // ── データ・設定ファイル ──────────────────────────────────
@@ -705,7 +707,7 @@ export const FILE_TYPES = [
     label: "TOML",
     category: "data",
     extensions: ["toml"],
-    load: () => import("@codemirror/legacy-modes/mode/toml").then((m) => StreamLanguage.define(m.toml)),
+    load: () => import("@codemirror/legacy-modes/mode/toml").then((m) => defineStream(m.toml)),
   },
   {
     id: "ini",
@@ -717,7 +719,7 @@ export const FILE_TYPES = [
     // service/desktop: systemdユニットファイル・Linuxデスクトップエントリは
     //   どちらも [Section] 見出し+KEY=VALUE のINI方言そのもの。
     extensions: ["ini", "cfg", "conf", "properties", "editorconfig", "env", "reg", "npmrc", "service", "desktop"],
-    load: () => import("@codemirror/legacy-modes/mode/properties").then((m) => StreamLanguage.define(m.properties)),
+    load: () => import("@codemirror/legacy-modes/mode/properties").then((m) => defineStream(m.properties)),
   },
   {
     id: "sql",
@@ -752,7 +754,7 @@ export const FILE_TYPES = [
     label: "Protocol Buffers",
     category: "data",
     extensions: ["proto"],
-    load: () => import("@codemirror/legacy-modes/mode/protobuf").then((m) => StreamLanguage.define(m.protobuf)),
+    load: () => import("@codemirror/legacy-modes/mode/protobuf").then((m) => defineStream(m.protobuf)),
   },
   {
     id: "graphql",
@@ -792,21 +794,21 @@ export const FILE_TYPES = [
     label: "差分",
     category: "other",
     extensions: ["diff", "patch"],
-    load: () => import("@codemirror/legacy-modes/mode/diff").then((m) => StreamLanguage.define(m.diff)),
+    load: () => import("@codemirror/legacy-modes/mode/diff").then((m) => defineStream(m.diff)),
   },
   {
     id: "nginx",
     label: "nginx設定",
     category: "other",
     extensions: ["nginx"],
-    load: () => import("@codemirror/legacy-modes/mode/nginx").then((m) => StreamLanguage.define(m.nginx)),
+    load: () => import("@codemirror/legacy-modes/mode/nginx").then((m) => defineStream(m.nginx)),
   },
   {
     id: "gherkin",
     label: "Gherkin",
     category: "other",
     extensions: ["feature"],
-    load: () => import("@codemirror/legacy-modes/mode/gherkin").then((m) => StreamLanguage.define(m.gherkin)),
+    load: () => import("@codemirror/legacy-modes/mode/gherkin").then((m) => defineStream(m.gherkin)),
   },
   {
     id: "solution",
@@ -825,14 +827,14 @@ export const FILE_TYPES = [
     // ".rest" は reStructuredText の別名拡張子としても使われて衝突しうるが、
     // 本プロジェクトではHTTPリクエスト側に割り当てる(上記 rst エントリのコメント参照)。
     extensions: ["http", "rest"],
-    load: () => import("@codemirror/legacy-modes/mode/http").then((m) => StreamLanguage.define(m.http)),
+    load: () => import("@codemirror/legacy-modes/mode/http").then((m) => defineStream(m.http)),
   },
   {
     id: "rpmspec",
     label: "RPM Spec",
     category: "other",
     extensions: ["spec"],
-    load: () => import("@codemirror/legacy-modes/mode/rpm").then((m) => StreamLanguage.define(m.rpmSpec)),
+    load: () => import("@codemirror/legacy-modes/mode/rpm").then((m) => defineStream(m.rpmSpec)),
   },
   {
     id: "lockfile",

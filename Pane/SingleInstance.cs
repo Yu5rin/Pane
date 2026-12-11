@@ -77,6 +77,31 @@ internal static class SingleInstance
     /// 成功したら true。既存プロセスが応答しない場合は false を返し、
     /// 呼び出し元(Program.cs)は自プロセスとして起動を続行する。
     /// </summary>
+    /// <summary>
+    /// 起動済みのPaneへ「最後のウィンドウを閉じても常駐してほしい」と頼む(--preloadが先に手動で
+    /// 起動されたPaneに負けたとき。<see cref="SingleInstanceProtocol"/> 参照)。
+    /// ウィンドウは開かせない。応答が無ければ false。
+    /// </summary>
+    public static bool TryRequestResident()
+    {
+        try
+        {
+            using var client = new NamedPipeClientStream(".", PipeName, PipeDirection.InOut);
+            client.Connect(TimeoutMilliseconds);
+
+            using var writer = new StreamWriter(client, leaveOpen: true) { AutoFlush = true };
+            using var reader = new StreamReader(client, leaveOpen: true);
+
+            reader.ReadLine(); // サーバのPID行(前面化の譲渡は要らないので読み捨てる)
+            writer.WriteLine(SingleInstanceProtocol.ResidentRequestLine);
+            return reader.ReadLine() == "OK";
+        }
+        catch (Exception ex) when (ex is IOException or TimeoutException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
+
     public static bool TrySendToExistingInstance(string? path)
     {
         try

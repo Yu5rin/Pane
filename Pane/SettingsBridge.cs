@@ -40,6 +40,8 @@ internal static class SettingsBridge
             quitOnLastWindowClosed = settings.QuitOnLastWindowClosed,
             showTrayIcon = settings.ShowTrayIcon,
             preloadOnStartup = settings.PreloadOnStartup,
+            // ログオン時の登録が食い違っているときの説明(正常なら空)。設定がオンのときだけ調べる
+            startupRegistrationNote = settings.PreloadOnStartup ? StartupService.DescribeProblem() : "",
             pregenerateWindows = settings.PregenerateWindows,
             showStatusBar = settings.ShowStatusBar,
             showOutlineByDefault = settings.ShowOutlineByDefault,
@@ -181,9 +183,13 @@ internal static class SettingsBridge
             addToPath = settings.AddToPath,
 
             // ---- 送受信の約束: settingsにのみ含める一覧系・環境情報 ----
-            installedFonts = FontService.AllFamilies,
-            monospaceFonts = FontService.MonospaceFamilies,
-            pandocAvailable = DetectPandocAvailable(),
+            // フォント列挙・Pandoc検出が済んでいなければ、待たずに空で先へ進み、済んだら
+            // "fonts-ready" / "pandoc-detected" で知らせる(下の NotifyWhenEnvironmentReady)。
+            // 以前はここで完了まで止まり、起動直後に設定の応答を作ると、UIスレッド(=本体の
+            // ウィンドウ)が秒単位で固まりうった(2026-12 の速度の点検)。
+            installedFonts = FontService.IsReady ? FontService.AllFamilies : Array.Empty<string>(),
+            monospaceFonts = FontService.IsReady ? FontService.MonospaceFamilies : Array.Empty<string>(),
+            pandocAvailable = PandocAvailableIfKnown() ?? false,
             settingsFilePath = SettingsService.SettingsFilePath,
 
             // ---- 設定画面「バージョン情報」カテゴリ用の環境情報 ----
@@ -193,6 +199,48 @@ internal static class SettingsBridge
             logFolderPath = Path.GetDirectoryName(Logger.FilePath) ?? "",
             themeFolderPath = ThemeFolderService.FolderPath,
             licenses = Licenses,
+        });
+        NotifyWhenEnvironmentReady(postToWeb);
+    }
+
+    /// <summary>
+    /// フォント列挙・Pandoc検出がスナップショットの時点で済んでいなかったとき、済んだあとに
+    /// 画面へ知らせる。postToWeb は呼び出し元のUIスレッドで動く前提なので、UIスレッドへ戻して送る。
+    /// 何度スナップショットを作っても、知らせる仕事は同時に1つだけ。
+    /// </summary>
+    private static int _environmentNotifyPending;
+
+    private static void NotifyWhenEnvironmentReady(Action<object> postToWeb)
+    {
+        if (FontService.IsReady && PandocAvailableIfKnown() is not null) return;
+        if (Interlocked.Exchange(ref _environmentNotifyPending, 1) != 0) return;
+        SynchronizationContext? ui = SynchronizationContext.Current;
+        if (ui is null) { Volatile.Write(ref _environmentNotifyPending, 0); return; }
+
+        _ = Task.Run(() =>
+        {
+            try
+            {
+                _ = FontService.AllFamilies; // 完了まで待つ(スレッドプール上なのでUIは止まらない)
+                bool pandoc = DetectPandocAvailable();
+                ui.Post(_ =>
+                {
+                    try
+                    {
+                        postToWeb(new { type = "fonts-ready", installedFonts = FontService.AllFamilies, monospaceFonts = FontService.MonospaceFamilies });
+                        postToWeb(new { type = "pandoc-detected", available = pandoc });
+                    }
+                    catch (Exception ex)
+                    {
+                        // 画面が既に閉じられている等。知らせる相手がいないだけ。
+                        Logger.Debug($"フォント・Pandocの検出結果を送れなかった: {ex.Message}");
+                    }
+                }, null);
+            }
+            finally
+            {
+                Volatile.Write(ref _environmentNotifyPending, 0);
+            }
         });
     }
 
@@ -384,11 +432,17 @@ internal static class SettingsBridge
     }
 
     /// <summary>WebView2ランタイムのバージョン。未導入等で取得できない場合は「不明」。</summary>
+    private static string? _webView2VersionCache;
+
     private static string DetectWebView2Version()
     {
+        // プロセス内で1回だけ調べて使い回す。設定を開くたびにレジストリとファイルを探していた
+        // (2026-12 の速度の点検)。実行中にランタイムが更新されても、動いているのは起動時の版なので、
+        // 起動時に調べた値のほうが実態に合う。
+        if (_webView2VersionCache is not null) return _webView2VersionCache;
         try
         {
-            return CoreWebView2Environment.GetAvailableBrowserVersionString();
+            return _webView2VersionCache = CoreWebView2Environment.GetAvailableBrowserVersionString();
         }
         catch (Exception ex)
         {
@@ -670,7 +724,14 @@ internal static class SettingsBridge
             {
                 try
                 {
-                    FileAssociationService.Apply(desiredExtensions, previousExtensions);
+                    if (FileAssociationService.IsAlreadyApplied(desiredExtensions, previousExtensions))
+                    {
+                        Logger.Debug("ファイルの関連付け: 既に同じ状態で登録済みのため、書き直しと通知を省く");
+                    }
+                    else
+                    {
+                        FileAssociationService.Apply(desiredExtensions, previousExtensions);
+                    }
                     settings.AssociatedExtensions = desiredExtensions;
                     settings.FileAssociationEnabled = desiredExtensions.Count > 0;
                     blockedExtensions = FileAssociationService.FindExtensionsBlockedByUserChoice(desiredExtensions);
@@ -960,6 +1021,9 @@ internal static class SettingsBridge
     /// あっても、そこは検索対象に入らないため実行されない。見つからなければ従来どおり
     /// 「Pandocが無い」扱いにする。
     /// </summary>
+    /// <summary>検出が済んでいればその結果、まだなら null。UIスレッドを待たせたくない呼び出し元用。</summary>
+    public static bool? PandocAvailableIfKnown() => _pandocAvailableCache;
+
     public static bool DetectPandocAvailable()
     {
         if (_pandocAvailableCache is bool cached) return cached;

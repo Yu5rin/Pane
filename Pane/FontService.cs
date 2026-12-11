@@ -16,6 +16,17 @@ internal static class FontService
     private static readonly Lazy<(List<string> All, List<string> Monospace)> Cache = new(Compute);
 
     /// <summary>インストール済みの全フォントファミリ名(名前順)。列挙に失敗した場合は空リスト。</summary>
+    /// <summary>
+    /// 列挙が済んでいるか。済んでいなければ <see cref="AllFamilies"/> を読むと、完了までその場で止まる
+    /// (Lazy)。UIスレッドから呼ぶ側は、まずこれを見て、済んでいなければ待たずに先へ進み、
+    /// 済んだあとに <see cref="WhenReadyAsync"/> で知らせてもらう(2026-12 の速度の点検。起動直後に
+    /// 設定の応答を作ろうとして、フォント列挙の完了まで本体のウィンドウが固まる経路があった)。
+    /// </summary>
+    public static bool IsReady => Cache.IsValueCreated;
+
+    /// <summary>列挙の完了を待つ(スレッドプールで待つので、UIスレッドは止まらない)。</summary>
+    public static Task WhenReadyAsync() => Task.Run(() => { _ = Cache.Value; });
+
     public static IReadOnlyList<string> AllFamilies => Cache.Value.All;
 
     /// <summary>インストール済みのうち等幅とみなせるフォントファミリ名(名前順)。列挙に失敗した場合は空リスト。</summary>

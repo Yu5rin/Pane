@@ -862,6 +862,8 @@ html[data-theme="dark"] mark { background: #8A7A2E; }
 .settings-tabs button.on { color: var(--accent-ink); border-bottom-color: var(--accent); font-weight: 600; }
 .settings-body { padding: 14px 18px 18px; overflow-y: auto; }
 .settings-note { font-size: 12px; color: var(--ink-sub); margin: 0 0 12px; }
+/* ログオン時の自動起動の登録が食い違っているときの説明(設定「PCの起動時からあらかじめ常駐しておく」の下) */
+.settings-startup-warn { color: var(--danger); margin: -4px 0 8px 28px; }
 .keymap-list { list-style: none; margin: 0 0 14px; padding: 0; }
 .keymap-list li { display: flex; align-items: center; gap: 10px; padding: 7px 4px; border-bottom: 1px solid var(--line); }
 .keymap-scope { font-size: 10px; color: var(--accent-ink); border: 1px solid var(--accent); border-radius: 4px; padding: 0 5px; flex: none; }
@@ -918,6 +920,12 @@ html[data-theme="dark"] mark { background: #8A7A2E; }
 #cm-host .cm-line { padding: 0 !important; margin: 0; text-indent: 0; }
 .editor.readonly .cm-cursor, .editor.readonly .cm-cursor-primary { display: none !important; }
 .editor.readonly .cm-content { caret-color: transparent !important; }
+
+/* 枠だけ先に見せているあいだ(src/main.js の skeleton-ready)、本文のエリアは見えなくしておく。
+   visibility:hidden ではなく opacity:0 にする。visibility:hidden だと、文書を開いたときの描画とフォーカスの
+   順序が変わり、先頭行が画像のとき、画像が先に1回作られてから作り直されていた(CIの回帰スイートで、
+   外部画像のリクエストが2回になって見つかった。opacity なら従来どおり)。 */
+html[data-boot="pending"] #cm-host { opacity: 0; }
 
 /* 装飾トークン */
 .cm-md-hidden { display: none; }

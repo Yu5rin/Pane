@@ -272,6 +272,7 @@ function markInitialDocumentApplied() {
 function trySignalInitialRenderReady() {
   if (initialRenderReadySent || !initialSettingsApplied || !initialDocumentApplied) return;
   initialRenderReadySent = true;
+  document.documentElement.removeAttribute("data-boot"); // 本文のエリアを見せる(skeleton-ready の説明を参照)
   // 【実バグ1の修正】以前はここでrequestAnimationFrameを2回挟んでから通知していた
   // (「直前までのDOM変更が実際にペイントされてから通知する」ため)。しかしC#側
   // (Pane/MainForm.cs)はこの通知を受け取るまでWebView2コントロール自体を非表示
@@ -2165,6 +2166,17 @@ if (bridge) {
     if (e.data?.type !== "text-response") logToHost("log", `C#からのメッセージ受信: type=${e.data?.type}`);
     handleHostMessage(e.data);
   });
+  // 枠だけ先に見せる(2026-12 の速度の点検。利用者が選んだ案)。メニューバー・ステータスバーの骨組みは
+  // ここで既にできているので、C#へ「枠はできた」と知らせ、WebView2を表示してもらう。本文のエリアは、
+  // 設定(apply-settings)と文書が届いて反映し終わる(initial-render-ready)まで隠しておき、
+  // 設定が当たる前のフォントや幅のまま見えて、あとから動くことを避ける。以前は両方が揃うまで
+  // 何も見せなかったので、遅いPC(CPU 4倍遅の計測で本文の表示まで約0.5秒)では、その間ずっと窓が
+  // テーマ色だけだった。テーマは C# が先に注入済みなので、白くはならない。
+  // 本文が届かないまま止まったときのために、3秒で必ず隠すのをやめる(C#側のフォールバックと同じ長さ)。
+  markStartup("枠の表示を依頼(skeleton-ready送信)");
+  document.documentElement.setAttribute("data-boot", "pending");
+  setTimeout(() => document.documentElement.removeAttribute("data-boot"), 3000);
+  bridge.postMessage({ type: "skeleton-ready" });
   bridge.postMessage({ type: "ready" });
 }
 
@@ -2815,6 +2827,9 @@ async function handleHostMessage(msg) {
       await fallbackOpenDroppedFile();
       break;
     case "apply-settings":
+      // 届いた時刻を控える(「ready送信→届く」の間はC#側の処理と往復。以前の「設定反映」の区間に
+      // 混ざっていて、JSの処理かC#の待ちか分からなかった。2026-12 の速度の点検)。最初の1回だけ。
+      if (!initialSettingsApplied) markStartup("apply-settings受信(C#の処理と往復の終わり)");
       // マークダウン記法拡張のON/OFF(仕様書 第2.10節 C-01)・最近使ったファイル(F-09)・
       // Pandoc導入状況・既定コピー形式。起動時と設定変更時、最近使ったファイル更新時に届く。
       editor.setExtensionToggles({
@@ -3096,6 +3111,18 @@ async function handleHostMessage(msg) {
       break;
     case "save-settings-result":
       settingsUI?.handleSaveResult(msg);
+      break;
+    case "pandoc-detected":
+      // 起動直後、Pandocの検出がまだ終わっていないときは apply-settings に false で載せて先へ進み、
+      // 検出が済んだらここで知らせる(2026-12 の速度の点検。以前はC#のUIスレッドが検出の完了を
+      // 待っていたので、最初のウィンドウが出るのが遅れうった)。エクスポートの項目の有効・無効は
+      // 開くたびに読み直されるので、値を入れ替えるだけでよい。
+      pandocAvailable = !!msg.available;
+      settingsUI?.handleEnvironmentLoaded?.(msg);
+      break;
+    case "fonts-ready":
+      // 設定画面のフォント一覧(本体側の先読みの応答)。詳細は settings.js の handleEnvironmentLoaded
+      settingsUI?.handleEnvironmentLoaded?.(msg);
       break;
     case "update-available":
       // 起動時の更新確認(仕様書 U-06)で新しい版が見つかった。自動では入れ替えず、
