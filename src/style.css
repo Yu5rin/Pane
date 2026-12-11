@@ -921,8 +921,11 @@ html[data-theme="dark"] mark { background: #8A7A2E; }
 .editor.readonly .cm-cursor, .editor.readonly .cm-cursor-primary { display: none !important; }
 .editor.readonly .cm-content { caret-color: transparent !important; }
 
-/* 枠だけ先に見せているあいだ(src/main.js の skeleton-ready)、本文のエリアは隠しておく */
-html[data-boot="pending"] #cm-host { visibility: hidden; }
+/* 枠だけ先に見せているあいだ(src/main.js の skeleton-ready)、本文のエリアは見えなくしておく。
+   visibility:hidden ではなく opacity:0 にする。visibility:hidden だと、文書を開いたときの描画とフォーカスの
+   順序が変わり、先頭行が画像のとき、画像が先に1回作られてから作り直されていた(CIの回帰スイートで、
+   外部画像のリクエストが2回になって見つかった。opacity なら従来どおり)。 */
+html[data-boot="pending"] #cm-host { opacity: 0; }
 
 /* 装飾トークン */
 .cm-md-hidden { display: none; }

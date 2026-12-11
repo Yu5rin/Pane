@@ -4,7 +4,8 @@
 //   (S3) 設定画面: フォント一覧が空のまま届いても動き、あとから届く fonts-ready で選べるようになる。
 //        一覧の各項目を各書体で表示しない(開いた瞬間に数百フォントを読まない)
 //   (S4) 設定画面: 描いたあとの最初のフレームで settings-painted を送る(開く操作から描画までの計測用)
-//   (S5) 本体: 枠だけ先に見せる(skeleton-ready を ready より先に送る。本文のエリアは本文が届くまで隠す)
+//   (S5) 本体: 枠だけ先に見せる(skeleton-ready を ready より先に送る。本文のエリアは本文が届くまで見えなくする。
+//        visibility:hidden にすると描画とフォーカスの順序が変わるので opacity:0。S7 で固定)
 //   (S6) 本体: pandoc-detected / fonts-ready を受けてもエラーにならない
 import pw from "playwright";
 import fs from "node:fs";
@@ -50,7 +51,7 @@ function installMockBridge() {
         window.__order.push({
           type: m.type,
           boot: document.documentElement.getAttribute("data-boot"),
-          hostVisibility: (() => { const h = document.getElementById("cm-host"); return h ? getComputedStyle(h).visibility : null; })(),
+          hostOpacity: (() => { const h = document.getElementById("cm-host"); return h ? getComputedStyle(h).opacity : null; })(),
         });
       },
       addEventListener: (_t, fn) => listeners.push(fn),
@@ -120,8 +121,8 @@ const SETTINGS = { type: "settings", theme: "light", lightTheme: "default", dark
   const idx = (t) => order.findIndex((o) => o.type === t);
   ok(`(S5) skeleton-ready を ready より先に送る(${idx("skeleton-ready")} < ${idx("ready")})`, idx("skeleton-ready") >= 0 && idx("skeleton-ready") < idx("ready"));
   const skel = order[idx("skeleton-ready")];
-  ok(`(S5) 枠だけ見せるあいだ、本文のエリアは隠れている(data-boot=${skel?.boot}, visibility=${skel?.hostVisibility})`,
-    skel?.boot === "pending" && skel?.hostVisibility === "hidden", skel);
+  ok(`(S5) 枠だけ見せるあいだ、本文のエリアは見えない(data-boot=${skel?.boot}, opacity=${skel?.hostOpacity})`,
+    skel?.boot === "pending" && skel?.hostOpacity === "0", skel);
   ok("(S5) この時点では initial-render-ready を送っていない(本文が届いていない)", idx("initial-render-ready") === -1);
 
   // C#役: 設定と文書を返す → initial-render-ready を送り、本文のエリアが見える
@@ -133,10 +134,10 @@ const SETTINGS = { type: "settings", theme: "light", lightTheme: "default", dark
   const done = await page.evaluate(() => ({
     sent: window.__sent.some((m) => m.type === "initial-render-ready"),
     boot: document.documentElement.getAttribute("data-boot"),
-    visibility: getComputedStyle(document.getElementById("cm-host")).visibility,
+    opacity: getComputedStyle(document.getElementById("cm-host")).opacity,
   }));
   ok(`(S5) 設定と文書が届いたら initial-render-ready を送り、本文のエリアが見える(${JSON.stringify(done)})`,
-    done.sent && done.boot === null && done.visibility === "visible", done);
+    done.sent && done.boot === null && done.opacity === "1", done);
 
   // (S6)
   await page.evaluate(() => {
@@ -145,6 +146,42 @@ const SETTINGS = { type: "settings", theme: "light", lightTheme: "default", dark
   });
   await page.waitForTimeout(200);
   ok("(S6) pandoc-detected / fonts-ready を受けてもエラーにならない", errors.length === 0, errors);
+  await page.close();
+}
+
+// ---- (S7) 先頭行が外部画像の文書を開いても、画像を2回作らない ----
+// 本文のエリアを visibility:hidden で隠していたとき、先に画像が1回作られ、フォーカスで生の記法に戻り、
+// また作り直されて、外部画像のリクエストが2回になった(.verify-extres.mjs の (D) がCIで落ちて発覚)。
+{
+  // 専用のページ(最小のモック)。installMockBridge は postMessage のたびに getComputedStyle を読むので、
+  // スタイルとレイアウトの計算を強制し、描画の順序を変えてしまう(この検査が見たいものが消える)
+  const page = await browser.newPage({ viewport: { width: 1100, height: 760 } });
+  page.on("pageerror", (e) => errors.push(`s7: ${String(e.stack || e)}`));
+  await page.addInitScript(() => {
+    const l = []; window.__sent = [];
+    window.chrome = { webview: { postMessage: (m) => window.__sent.push(m), addEventListener: (_t, f) => l.push(f) } };
+    window.__reply = (d) => l.forEach((f) => f({ data: d }));
+    window.__imgAdds = 0;
+    new MutationObserver((ms) => { for (const m of ms) for (const n of m.addedNodes) {
+      if (n.nodeType === 1 && (n.matches?.("img") || n.querySelector?.("img"))) window.__imgAdds++;
+    } }).observe(document, { childList: true, subtree: true });
+  });
+  const requests = [];
+  page.on("request", (r) => { if (!r.url().startsWith(`${BASE}/`)) requests.push(r.url()); });
+  await page.route("https://blocked.example.test/**", (route) => route.fulfill({ status: 200, contentType: "image/png",
+    body: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=", "base64") }));
+  await page.goto(`${BASE}/index.html`);
+  await page.waitForSelector(".cm-content");
+  await page.evaluate(() => window.__reply({ type: "apply-settings", loadRemoteResources: true }));
+  await page.waitForTimeout(200);
+  await page.evaluate(() => window.__reply({ type: "file-opened", fileName: "note.md", path: "C:\\work\\note.md",
+    text: "![外部画像](https://blocked.example.test/on.png)\n\n(末尾)", encoding: "UTF-8", lineEnding: "CRLF", readOnly: false }));
+  await page.waitForTimeout(500);
+  const addsBeforeBlur = await page.evaluate(() => window.__imgAdds);
+  ok(`(S7) 開いた直後(フォーカスで先頭行が生の記法のまま)は、画像の要素を作っていない(${addsBeforeBlur}回)`, addsBeforeBlur === 0);
+  await page.evaluate(() => document.activeElement?.blur?.());
+  await page.waitForTimeout(300);
+  ok(`(S7) 先頭行が外部画像の文書を開いたとき、画像のリクエストは1回(${requests.length}回)`, requests.length === 1, requests);
   await page.close();
 }
 
