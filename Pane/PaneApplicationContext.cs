@@ -146,7 +146,7 @@ internal sealed class PaneApplicationContext : ApplicationContext
     private bool _initialOpenPending;
 
     /// <summary>通知領域のアイコン(仕様書 T-01〜T-04)。作れなかったときはnull(無くても動く)。</summary>
-    private readonly TrayIcon? _trayIcon;
+    private TrayIcon? _trayIcon;
 
     /// <summary>通知領域の「Paneを終了」が選ばれ、ウィンドウを順に閉じている最中か。
     /// この間に最後のウィンドウが閉じられたら、常駐の設定にかかわらず終わる(TrayIconLogic.ShouldStayResident)。</summary>
@@ -157,32 +157,50 @@ internal sealed class PaneApplicationContext : ApplicationContext
 
     public PaneApplicationContext(string? cliInitialPath, bool preload = false, bool stayResident = false)
     {
+        // 最初のウィンドウを作るまでの準備の内訳(2026-12 の実機ログで、Main到達から最初のウィンドウの
+        // 生成までが0.4〜0.9秒かかっており、その中身が分からなかった)。終わりに1行で出す。
+        var ctorStopwatch = System.Diagnostics.Stopwatch.StartNew();
+        var ctorMarks = new List<(string Label, long Ms)>();
+        void CtorMark(string label) => ctorMarks.Add((label, ctorStopwatch.ElapsedMilliseconds));
+
         _settings = SettingsService.Load();
+        CtorMark("設定の読み込み");
         _preload = preload;
         _stayResident = preload || stayResident;
         _ui = SynchronizationContext.Current;
 
-        // 通知領域のアイコン(仕様書 T-01)。ウィンドウより先に出す(ログオン時の起動で、ウィンドウを
-        // 1枚も出さずに待っている間も見えるように)。作れなくてもPane自体は動かす。
-        try
+        // 通知領域のアイコン(仕様書 T-01)。作れなくてもPane自体は動かす。
+        //
+        // 出す順序: ログオン時の起動(--preload)は、ウィンドウを1枚も出さずに待つので、ここ(ウィンドウより先)
+        // で出す。それ以外(手動の起動・ファイルを開く起動)は、最初のウィンドウを作り始めたあとに出す。
+        // 以前はどちらもここで出していた。2026-12 の実機ログで、Main到達から最初のウィンドウの生成までが
+        // 0.4〜0.9秒かかっており、通知領域への追加(Explorerへの同期の呼び出し)は、Explorerが
+        // 忙しいと待たされうる。最初のウィンドウのWebView2の立ち上げ(約4秒)を、その待ちの後ろに
+        // 置く理由は無い。立ち上げを先に始めてから出す(アイコンが数百ms遅れて出るだけ)。
+        void CreateTrayIcon()
         {
-            _trayIcon = new TrayIcon(new TrayIcon.Actions(
-                DocumentWindows: () => _windows.Where(w => !w.IsDisposed).Cast<Form>().ToList(),
-                OpenDocument: OpenFromTray,
-                OpenFileDialog: OpenFileFromTray,
-                OpenSettings: category => OpenSettingsWindow(ActiveOwner(), category),
-                OpenHelp: () => OpenHelpWindow(ActiveOwner()),
-                Quit: QuitFromTray));
-            _trayIcon.Visible = _settings.ShowTrayIcon;
-            // 出したかどうかを記録しておく。ログオン時の起動でアイコンが見えないときの切り分けに使う
-            // (成功したときのログが無く、原因が「出なかった」のか「そもそも動いていない」のか分からなかった。2026-12)。
-            Logger.Write($"通知領域のアイコン: {(_settings.ShowTrayIcon ? "表示した" : "設定で表示しない")}(showTrayIcon={_settings.ShowTrayIcon}, preload起動={preload})");
+            try
+            {
+                _trayIcon = new TrayIcon(new TrayIcon.Actions(
+                    DocumentWindows: () => _windows.Where(w => !w.IsDisposed).Cast<Form>().ToList(),
+                    OpenDocument: OpenFromTray,
+                    OpenFileDialog: OpenFileFromTray,
+                    OpenSettings: category => OpenSettingsWindow(ActiveOwner(), category),
+                    OpenHelp: () => OpenHelpWindow(ActiveOwner()),
+                    Quit: QuitFromTray));
+                _trayIcon.Visible = _settings.ShowTrayIcon;
+                // 出したかどうかを記録しておく。ログオン時の起動でアイコンが見えないときの切り分けに使う
+                // (成功したときのログが無く、原因が「出なかった」のか「そもそも動いていない」のか分からなかった。2026-12)。
+                CtorMark("通知領域のアイコン");
+                Logger.Write($"通知領域のアイコン: {(_settings.ShowTrayIcon ? "表示した" : "設定で表示しない")}(showTrayIcon={_settings.ShowTrayIcon}, preload起動={preload})");
+            }
+            catch (Exception ex)
+            {
+                Logger.WriteException("通知領域のアイコンを作れなかった(アイコン無しで続ける)", ex);
+                _trayIcon = null;
+            }
         }
-        catch (Exception ex)
-        {
-            Logger.WriteException("通知領域のアイコンを作れなかった(アイコン無しで続ける)", ex);
-            _trayIcon = null;
-        }
+        if (preload) CreateTrayIcon();
 
         // 設定ウィンドウの事前生成(体感速度対策)。本来の合図は最初の本体ウィンドウが使える
         // 状態になったこと(OpenWindowでReadyToUseを購読する)で、このタイマーはそれが来なかった
@@ -240,7 +258,13 @@ internal sealed class PaneApplicationContext : ApplicationContext
             return;
         }
 
+        CtorMark("タイマー・事前生成の準備");
         RunRecoveryAndInitialOpen(cliInitialPath);
+        CtorMark("復元の確認・最初のウィンドウの生成");
+        // 最初のウィンドウのWebView2の立ち上げを始めたあとで、通知領域のアイコンを出す(上の説明を参照)
+        CreateTrayIcon();
+        _trayIcon?.Refresh();
+        Logger.Write("[計測] 起動の準備(累計ms): " + string.Join(", ", ctorMarks.Select(m => $"{m.Label}={m.Ms}")));
     }
 
     /// <summary>
