@@ -216,6 +216,9 @@ internal static class Program
         };
         server.Start();
 
+        // Main到達から、PaneApplicationContext を作り始めるまでの時間(ApplicationConfiguration.Initialize、
+        // 同期コンテキスト、WebView2環境の事前生成の呼び出し、パイプの受け口など)。2026-12 の速度の点検。
+        Logger.Write($"[計測] PaneApplicationContext を作る直前: Main到達から{(int)(DateTime.Now - reachedMain).TotalMilliseconds}ms");
         context = new PaneApplicationContext(initialPath, preload, stayResident);
         if (residentRequestedBeforeReady) context.RequestStayResident();
         foreach (string? path in requestedBeforeReady) context.OpenWindowFromPipeRequest(path);

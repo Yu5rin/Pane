@@ -787,8 +787,19 @@ internal sealed class MainForm : Form
         // 過ぎれば強制的に表示する(RevealWebView参照)。
         _webViewRevealFallbackTimer.Start();
 
+        // 起動の内訳を測る(2026-12 の実機ログ: 最初のウィンドウが使えるまで約5秒、その大半が
+        // WebView2の初回の立ち上げ。EnsureCoreWebView2Async が1.4〜2.1秒、そのあとの
+        // スクリプト登録の await が1.7〜2.6秒かかっていたが、後者の中身が分からなかった)。
+        // 段階ごとの所要時間を、起動時の1行にまとめて出す(途中で出すと、ログの書き込み自体が
+        // 計測に混ざるので、控えておいて最後に出す)。
+        var loadStopwatch = System.Diagnostics.Stopwatch.StartNew();
+        var loadMarks = new List<(string Label, long Ms)>();
+        void Mark(string label) => loadMarks.Add((label, loadStopwatch.ElapsedMilliseconds));
+
         CoreWebView2Environment env = await EnsureEnvironmentAsync();
+        Mark("環境の取得");
         await _webView.EnsureCoreWebView2Async(env);
+        Mark("EnsureCoreWebView2Async");
         Logger.Write($"WebView2初期化完了: バージョン={_webView.CoreWebView2.Environment.BrowserVersionString}");
 
         // ファイルのD&D: AllowExternalDropは既定のtrueのまま変更しない。
@@ -902,8 +913,10 @@ internal sealed class MainForm : Form
         AppSettings navigateSettings = SettingsService.Load();
         bool navigateIsDark = ResolveIsDarkTheme(navigateSettings.Theme);
         string initialThemeAttr = navigateIsDark ? "dark" : "light";
+        Mark("設定の適用(同期)");
         await _webView.CoreWebView2.AddScriptToExecuteOnDocumentCreatedAsync(
             $"document.documentElement.dataset.theme = '{initialThemeAttr}';");
+        Mark("AddScriptToExecuteOnDocumentCreatedAsync");
 
         string distPath = ResolveDistPath();
         bool distExists = Directory.Exists(distPath);
@@ -931,9 +944,26 @@ internal sealed class MainForm : Form
 
         try
         {
+            Mark("distの確認");
             _webView.CoreWebView2.SetVirtualHostNameToFolderMapping(
                 VirtualHostName, distPath, CoreWebView2HostResourceAccessKind.Allow);
+            Mark("仮想ホストの割り当て");
+            // 最初の画面の読み込みの時刻を、Navigate からの経過で控える(読み込みの内訳。最初の1回だけ)。
+            // 出すのは各イベントの時点で1行ずつ。読み込みを遅らせないよう、ここでは何も待たない。
+            long navigateStartMs = loadStopwatch.ElapsedMilliseconds;
+            var firstLoadEvents = new HashSet<string>();
+            void LogLoadEvent(string name)
+            {
+                if (!firstLoadEvents.Add(name)) return;
+                Logger.Write($"[計測] 最初の画面の読み込み: {name} Navigateから{loadStopwatch.ElapsedMilliseconds - navigateStartMs}ms");
+            }
+            _webView.CoreWebView2.NavigationStarting += (_, _) => LogLoadEvent("NavigationStarting");
+            _webView.CoreWebView2.ContentLoading += (_, _) => LogLoadEvent("ContentLoading");
+            _webView.CoreWebView2.DOMContentLoaded += (_, _) => LogLoadEvent("DOMContentLoaded");
+            _webView.CoreWebView2.NavigationCompleted += (_, _) => LogLoadEvent("NavigationCompleted");
             _webView.CoreWebView2.Navigate($"https://{VirtualHostName}/index.html");
+            Mark("Navigate呼び出し");
+            Logger.Write("[計測] OnLoadAsync内訳(累計ms): " + string.Join(", ", loadMarks.Select(m => $"{m.Label}={m.Ms}")));
             Logger.Write("Navigate呼び出し完了");
         }
         catch (Exception ex) when (!distExists)
