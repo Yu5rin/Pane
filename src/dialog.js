@@ -76,6 +76,13 @@ function mountDialog({ overlay, box, onEscape, onEnter, initialFocusEl }) {
     }
     if (e.key === "Enter") {
       if (e.isComposing) return; // IME変換確定のEnterは無視する
+      // ボタンにフォーカスがあるときは、そのボタンに任せる(ブラウザ既定のクリック)。
+      // 以前はここで常にonEnter(=OK)を呼んでいたため、「キャンセル」にいてもEnterで
+      // 削除などが実行されていた(2026-12の全画面の講評 F1)。
+      if (box.contains(document.activeElement) && document.activeElement.tagName === "BUTTON") {
+        e.stopPropagation();
+        return;
+      }
       e.preventDefault();
       e.stopPropagation();
       onEnter();
@@ -132,9 +139,10 @@ export function paneConfirm({ title = "確認", message = "", okLabel = "OK", ca
     // ただしdanger(破壊的操作の確認)のときは初期フォーカスをキャンセル側に置く。
     // 「保存せずに閉じる」「新規文書を開く」「ごみ箱へ移動」等はうっかりEnterを押すと
     // データが失われる操作のため、OK側を既定にしてしまうと誤操作の入口になる。
-    // なおEnterキー自体の意味(onEnter=OKを試みる)は変えない。キーボード操作でOKを選ぶ
-    // 場合は、Tabで一度OKボタンへ移動してから押す一手間が必要になる、という安全側の設計。
-    destroy = mountDialog({ overlay, box, onEscape: () => finish(false), onEnter: () => finish(true), initialFocusEl: danger ? cancelBtn : okBtn });
+    // Enterはフォーカスのあるボタンに従う(mountDialog参照)。ボタン以外にフォーカスがある
+    // ときも、dangerでは何も実行しない。OKを選ぶにはTabで移ってから押す。
+    const onEnter = danger ? () => {} : () => finish(true);
+    destroy = mountDialog({ overlay, box, onEscape: () => finish(false), onEnter, initialFocusEl: danger ? cancelBtn : okBtn });
   });
 }
 

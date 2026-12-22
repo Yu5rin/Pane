@@ -136,8 +136,8 @@ export function buildCommands(ctx) {
     // 直接呼ぶが、ここ(グローバルショートカット経由)はそれを経由しないため、選択箇所は
     // 進むのに「n / 総数」表示だけが古いままになっていた(不具合2)。refreshOpenSearchCount()で
     // 検索パネルが開いていれば表示を追従させる(閉じていれば何もしない)。
-    { id: "edit.findNext", menu: "Edit", label: "次を検索", shortcut: "F3", run: () => { editor().findNext(); refreshOpenSearchCount(); } },
-    { id: "edit.findPrev", menu: "Edit", label: "前を検索", shortcut: "Shift+F3", run: () => { editor().findPrevious(); refreshOpenSearchCount(); } },
+    { id: "edit.findNext", menu: "Edit", label: "次を検索", shortcut: "F3", run: () => { if (!editor().hasSearchQuery()) return ctx.actions.openSearch(); editor().findNext(); refreshOpenSearchCount(); } },
+    { id: "edit.findPrev", menu: "Edit", label: "前を検索", shortcut: "Shift+F3", run: () => { if (!editor().hasSearchQuery()) return ctx.actions.openSearch(); editor().findPrevious(); refreshOpenSearchCount(); } },
     { id: "edit.replace", menu: "Edit", label: "置換", shortcut: `${MOD}+H`, run: app((c) => c.actions.openReplace()) },
     { id: "edit.globalSearch", menu: "Edit", label: "フォルダ内を検索", shortcut: `${MOD}+Shift+F`, run: app((c) => c.actions.openGlobalSearch()), separatorAfter: true },
     // 日時の挿入(仕様書 第3章 N-14): Windowsのメモ帳と同じくF5キー、書式は YYYY/MM/DD HH:mm。

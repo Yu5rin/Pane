@@ -1901,7 +1901,7 @@ function fromCommand(id, overrides) {
   if (!c) return null;
   const grayed = c.grayed?.(ctx) ?? false;
   const enabled = !grayed && (c.enabled ? c.enabled(ctx) : true);
-  return { label: c.label, shortcut: c.shortcut, enabled, checked: !!c.checked?.(ctx), run: c.run, ...overrides };
+  return { label: c.label, shortcut: c.shortcut ?? c.keyHint, enabled, checked: !!c.checked?.(ctx), run: c.run, ...overrides };
 }
 const clip = (text) => navigator.clipboard.writeText(text).catch(() => {}); // クリップボードコピーはベストエフォート
 
@@ -1930,10 +1930,10 @@ function buildEditorContextMenuTree(c, e) {
       ...colorHead,
       fromCommand("edit.undo"),
       { ...fromCommand("edit.redo"), separatorAfter: true },
-      { label: "切り取り", enabled: hasSelection, run: () => document.execCommand("cut") },
-      { label: "コピー", enabled: hasSelection, run: () => document.execCommand("copy") },
-      { label: "貼り付け", run: () => pasteRichFromContextMenu() },
-      { label: "すべて選択", run: () => editor.applyAction("selectAll"), separatorAfter: true },
+      { label: "切り取り", shortcut: "Ctrl+X", enabled: hasSelection, run: () => document.execCommand("cut") },
+      { label: "コピー", shortcut: "Ctrl+C", enabled: hasSelection, run: () => document.execCommand("copy") },
+      { label: "貼り付け", shortcut: "Ctrl+V", run: () => pasteRichFromContextMenu() },
+      { label: "すべて選択", shortcut: "Ctrl+A", run: () => editor.applyAction("selectAll"), separatorAfter: true },
       fromCommand("edit.find"),
       { ...fromCommand("edit.replace"), separatorAfter: mode !== "code" },
     ];
@@ -2014,11 +2014,11 @@ function buildEditorContextMenuTree(c, e) {
 
   // 2.1: 編集セクション(常時)
   tree.push(
-    { label: "切り取り", enabled: hasSelection, run: () => document.execCommand("cut") },
-    { label: "コピー", enabled: hasSelection, run: () => document.execCommand("copy") },
-    { label: "貼り付け", run: () => pasteRichFromContextMenu() },
+    { label: "切り取り", shortcut: "Ctrl+X", enabled: hasSelection, run: () => document.execCommand("cut") },
+    { label: "コピー", shortcut: "Ctrl+C", enabled: hasSelection, run: () => document.execCommand("copy") },
+    { label: "貼り付け", shortcut: "Ctrl+V", run: () => pasteRichFromContextMenu() },
     fromCommand("edit.pastePlain"),
-    { label: "すべて選択", run: () => editor.applyAction("selectAll") },
+    { label: "すべて選択", shortcut: "Ctrl+A", run: () => editor.applyAction("selectAll") },
     { ...fromCommand("edit.copyMarkdown"), enabled: hasSelection },
     { ...fromCommand("edit.copyHtml"), enabled: hasSelection, separatorAfter: true },
   );

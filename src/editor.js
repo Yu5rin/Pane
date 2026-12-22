@@ -765,6 +765,7 @@ class CheckboxWidget extends WidgetType {
   toDOM(view) {
     const box = document.createElement("input");
     box.type = "checkbox"; box.checked = this.checked; box.className = "cm-checkbox";
+    box.setAttribute("aria-label", "タスクの完了");
     box.addEventListener("mousedown", (e) => e.preventDefault());
     box.addEventListener("change", () => {
       const line = view.state.doc.lineAt(this.pos);
@@ -5513,7 +5514,7 @@ export function createEditor(parent, { onChange, onFocus, onBlur, onCompositionC
     // フォーカスモード(仕様書 V-06): カーソルのある段落以外の行を減光する。
     setFocusMode: (on) => {
       focusModeOn = !!on;
-      view.dispatch({ effects: focusModeComp.reconfigure(focusModeOn ? [focusMode] : []) });
+      view.dispatch({ effects: focusModeComp.reconfigure(focusModeOn ? [focusMode, EditorView.editorAttributes.of({ class: "cm-focus-mode" })] : []) });
     },
     isFocusMode: () => focusModeOn,
     // タイプライターモード(仕様書 V-07): 現在行を画面中央に固定する。
@@ -5569,10 +5570,13 @@ export function createEditor(parent, { onChange, onFocus, onBlur, onCompositionC
     // 「\n」「\t」「\\」を改行・タブ・バックスラッシュとして読み替える(2026-11 の点検。
     // 「C:\new」を探すと改行+ew を探しに行き、置換語の「\t」がタブになっていた)。
     setSearchQuery: (opts) => view.dispatch({ effects: setSearchQuery.of(new SearchQuery({ ...opts, literal: !opts.regexp })) }),
-    findNext: () => findNext(view),
-    findPrevious: () => findPrevious(view),
-    replaceNext: () => replaceNext(view),
-    replaceAllMatches: () => replaceAll(view),
+    // 検索語が無いまま @codemirror/search の各関数を呼ぶと、CodeMirror標準の英語の検索パネルが
+    // 開く(2026-12の全画面の講評 F2)。呼ばずにfalseを返し、呼び出し側で自前のパネルを開く。
+    findNext: () => getSearchQuery(view.state).valid && findNext(view),
+    findPrevious: () => getSearchQuery(view.state).valid && findPrevious(view),
+    replaceNext: () => getSearchQuery(view.state).valid && replaceNext(view),
+    replaceAllMatches: () => getSearchQuery(view.state).valid && replaceAll(view),
+    hasSearchQuery: () => getSearchQuery(view.state).valid,
     getSearchMatchInfo: () => countSearchMatches(view.state),
     // マークダウンとしてコピー(仕様書 E-04)。選択があれば選択範囲、無ければ全文。
     getMarkdownForClipboard: () => {

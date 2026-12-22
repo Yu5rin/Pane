@@ -2337,15 +2337,14 @@ internal sealed class MainForm : Form
             if (state != ExternalFileState.Present)
             {
                 Logger.Write($"保存前の確認: 保存先が見当たらない ({state}, {PrivacyLogFormatter.ShortenPath(targetPath)})");
-                DialogResult goneChoice = PaneDialog.Show(
+                DialogResult goneChoice = PaneDialog.ShowLabeled(
                     this,
                     ExternalFileStateLogic.BuildSaveConfirmMessage(
                         state,
                         Path.GetFileName(targetPath),
                         renamedTo is null ? null : Path.GetFileName(renamedTo)),
-                    "Pane",
                     MessageBoxButtons.YesNo,
-                    MessageBoxIcon.Warning);
+                    MessageBoxIcon.Warning, false, "保存する", "キャンセル");
                 if (goneChoice != DialogResult.Yes)
                 {
                     CompleteSave(ok: false);
@@ -2380,15 +2379,13 @@ internal sealed class MainForm : Form
         // 書き込み側だけ非対称に緩かったための不具合で、メモ帳と違い警告が一切無かった。
         if (EncodingLossGuard.HasUnsupportedCharacters(text, _currentEncoding))
         {
-            DialogResult lossChoice = PaneDialog.Show(
+            DialogResult lossChoice = PaneDialog.ShowLabeled(
                 this,
                 $"選んでいる文字コード({TextFileService.EncodingLabel(_currentEncoding)})では表現できない" +
                 "文字が含まれています。保存すると、該当する文字は「?」に置き換わり元には戻せません。" +
                 "\nこのまま保存しますか?",
-                "Pane",
                 MessageBoxButtons.YesNo,
-                MessageBoxIcon.Warning,
-                defaultToCancel: true);
+                MessageBoxIcon.Warning, true, "保存する", "キャンセル");
             if (lossChoice != DialogResult.Yes)
             {
                 CompleteSave(ok: false);

@@ -96,8 +96,9 @@ internal static class DistRepairFlow
         try
         {
             if (owner.IsDisposed) return;
-            DialogResult choice = PaneDialog.Show(
-                owner, DistIntegrity.BuildRepairPrompt(missing), "Pane", MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
+            DialogResult choice = PaneDialog.ShowLabeled(
+                owner, DistIntegrity.BuildRepairPrompt(missing), MessageBoxButtons.YesNo, MessageBoxIcon.Warning,
+                false, "ダウンロードして直す", "あとで");
             if (choice != DialogResult.Yes)
             {
                 Logger.Write("distの修復: 利用者が見送った");
@@ -187,8 +188,9 @@ internal static class DistRepairFlow
     {
         Logger.Write($"distの修復: 手で直す手順を案内する(理由: {reason})");
         if (owner.IsDisposed) return;
-        DialogResult choice = PaneDialog.Show(
-            owner, DistIntegrity.BuildManualRepairMessage(reason), "Pane", MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
+        DialogResult choice = PaneDialog.ShowLabeled(
+            owner, DistIntegrity.BuildManualRepairMessage(reason), MessageBoxButtons.YesNo, MessageBoxIcon.Warning,
+            false, "リリースページを開く", "閉じる");
         if (choice != DialogResult.Yes) return;
 
         string url = releaseUrl;

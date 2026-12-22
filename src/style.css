@@ -1002,6 +1002,9 @@ html[data-theme="dark"] .cm-line.cm-codeblock-line { background: var(--code-bg);
    prefers-reduced-motion時のtransition無効化は下方の共通ルール(* { transition: none !important })
    が既に効くため、ここでは指定しない。 */
 .cm-line.cm-dimmed { opacity: .35; transition: opacity 160ms; }
+/* 表・図・数式などのブロックは行ではないため、上の指定が届かない(講評 F3)。
+   カーソルが中に入ると記法の行に戻るので、ここに残るのは常に「いまの段落の外」。 */
+.cm-editor.cm-focus-mode .cm-content > :is(.cm-table, .cm-toc, .cm-math-block, .cm-mermaid-block, .cm-html-block) { opacity: .35; }
 .tok-table-sep { color: var(--ink-sub); font-family: var(--font-mono); }
 /* 生テキスト表示中の表の行(カーソルが乗って記法が見えている間)は、以前はコードと
    同じ--code-bgを流用していた。--code-bgを「本文よりはっきり暗いニュートラルな黒系」
@@ -1457,6 +1460,7 @@ html[data-theme="dark"] .cm-search-ruler-mark.is-active {
    貼り付き、欄全体が下に寄って見えた(2026-09-25、利用者の指摘)。 */
 .settings-search-row { flex: none; display: flex; align-items: center; gap: 8px; margin: 10px 20px; padding: 7px 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--paper); color: var(--ink-sub); }
 .settings-search-row svg { flex: none; }
+.settings-search-row:focus-within { border-color: var(--accent); }
 .settings-search-input { flex: 1; min-width: 0; border: none; background: transparent; color: var(--ink); font: inherit; font-size: 13px; outline: none; }
 .settings-search-input::placeholder { color: var(--ink-mute); }
 .settings-nav-empty { padding: 10px 10px; font-size: 12px; color: var(--ink-sub); }
@@ -2034,4 +2038,5 @@ html mark.help-search-hit.current { background: var(--accent-ink); color: var(--
 #search-toggle-replace[aria-expanded="true"] svg { transform: rotate(90deg); }
 /* 検索パネルを開いている間は、先頭の行が下に隠れないようにする。 */
 #cm-host.search-open .cm-content { padding-top: var(--search-space) !important; }
-#palette-list li.disabled { opacity: .55; cursor: default; }
+/* 全体を透かすと使えない理由の文が読めなくなる(2.2:1、講評 F41)。文字色だけを淡くする。 */
+#palette-list li.disabled { color: var(--ink-mute); cursor: default; }

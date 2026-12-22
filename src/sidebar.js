@@ -744,6 +744,7 @@ export function createSidebar(editor, ctx) {
   function open(panel) {
     isOpenFlag = true;
     sidebarEl.classList.remove("collapsed");
+    sidebarEl.inert = false;
     if (panel) currentPanelName = panel;
     else currentPanelName = defaultPanelForCurrentMode();
     setActiveTab();
@@ -753,6 +754,7 @@ export function createSidebar(editor, ctx) {
   function close() {
     isOpenFlag = false;
     sidebarEl.classList.add("collapsed");
+    sidebarEl.inert = true; // 幅0で見えないだけだと、Tabで中のボタンへ移ってしまう(講評 F4)
     clearTimeout(debounceTimer);
   }
 
