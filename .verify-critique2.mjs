@@ -52,6 +52,23 @@ await page.waitForTimeout(300);
 ok("Enterで確認画面が閉じる", (await page.locator(".pane-dialog-actions").count()) === 0);
 ok("内容は残る", await page.evaluate(() => document.querySelector(".cm-content").textContent.includes("未保存の内容")));
 
+// ---- 案を確認して入れた改善 ----
+await page.reload();
+await page.waitForSelector(".cm-content");
+ok("サイドバー切替はステータスバーだけ", await page.evaluate(() => !document.getElementById("btn-menu-sidebar") && !!document.getElementById("status-sidebar")));
+await page.keyboard.press("F9");
+ok("タイプライターモードがステータスバーに出る", await page.locator("#status-typewriter").isVisible());
+await page.keyboard.press("F9");
+ok("切ると消える", !(await page.locator("#status-typewriter").isVisible()));
+
+await page.keyboard.press("Control+,");
+await page.waitForSelector(".settings-nav-item");
+const save = page.locator('[data-act="save"]');
+ok("変更が無い間は保存を押せない", await save.isDisabled());
+await page.locator(".settings-nav-item", { hasText: "キーボード" }).click();
+await page.locator(".kb-filter").fill("太字");
+ok("キー設定を名前で絞り込める", (await page.locator(".settings-content .kb-group").count()) === 1);
+
 ok("ページエラーが無い", errors.length === 0);
 if (errors.length) console.log(errors);
 await browser.close();

@@ -32,6 +32,8 @@
   #statusbar > * { white-space: nowrap; flex: none; }
   #statusbar button { border: none; background: transparent; color: inherit; font: inherit; cursor: pointer; padding: 0 4px; min-height: 24px; border-radius: 4px; }
   #statusbar button:hover { color: var(--menu-hover-fg, var(--accent)); background: var(--accent-soft); }
+  #statusbar #status-remote-blocked { color: var(--accent-ink); text-decoration: underline; }
+  #statusbar #status-sidebar[aria-pressed="true"] { color: var(--menu-hover-fg, var(--accent)); background: var(--accent-soft); }
 
   /* 「画面全体」でだけ見せる部品。Markdown・コードの見本では隠す。 */
   body:not(.view-chrome) .chrome-only { display: none !important; }
@@ -59,7 +61,7 @@
   </span></div>
   <div id="menubar" class="chrome-only">
     <span style="flex:1"></span>
-    <button class="menu-theme-btn" type="button" aria-pressed="false" title="記法を隠さない表示">
+    <button class="menu-theme-btn" type="button" aria-pressed="true" title="記法を隠さない表示">
       <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="m9 8-4 4 4 4M15 8l4 4-4 4"/></svg>
     </button>
     <span class="menubar-sep" aria-hidden="true"></span>

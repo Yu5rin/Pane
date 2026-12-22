@@ -221,9 +221,11 @@ function hasItem(items, label) { return !!findItem(items, label); }
   await cellB1.click({ button: "right" });
   await page.waitForTimeout(250);
   const tableMsg = await lastMsg(page, "open-context-menu");
-  ok("(B) 表: 「行を上に挿入」が出る", hasItem(tableMsg.items, "行を上に挿入"));
-  ok("(B) 表: 「列を左に挿入」が出る", hasItem(tableMsg.items, "列を左に挿入"));
-  ok("(B) 表: 「行を削除」が出る", hasItem(tableMsg.items, "行を削除"));
+  const rowSub = findItem(tableMsg.items, "行")?.submenu ?? [];
+  const colSub = findItem(tableMsg.items, "列")?.submenu ?? [];
+  ok("(B) 表: 「行」の下に「上に挿入」が出る", hasItem(rowSub, "上に挿入"));
+  ok("(B) 表: 「列」の下に「左に挿入」が出る", hasItem(colSub, "左に挿入"));
+  ok("(B) 表: 「行」の下に「削除」が出る", hasItem(rowSub, "削除"));
   ok("(B) 表: 「列の配置」サブメニューが出る", hasItem(tableMsg.items, "列の配置"));
   const alignSub = findItem(tableMsg.items, "列の配置")?.submenu ?? [];
   ok("(B) 表: 列の配置に4項目(左揃え/中央揃え/右揃え/指定なし)",
@@ -303,6 +305,12 @@ async function docText(page) {
   return page.evaluate(() => window.__paneDebugEditor?.getValue?.() ?? null);
 }
 
+// 表の操作は「行」「列」の下の階層にある
+const pickSub = async (p, parent, child) => {
+  await p.locator(".menu-dropdown .menu-item-label", { hasText: new RegExp(`^${parent}$`) }).click();
+  await p.locator(".menu-dropdown .menu-item-label", { hasText: new RegExp(`^${child}$`) }).click();
+};
+
 // (E-1) ブリッジ無し・HTMLフォールバック経由: 表の行/列挿入・削除・配置、リンク解除、画像削除。
 // フォールバックはクリックで即run()が呼ばれるため、ネイティブ経路のmenu-commandと同じ実行結果になる。
 {
@@ -311,7 +319,7 @@ async function docText(page) {
   await setDocPlain(page, TABLE);
   await page.locator(".cm-table td", { hasText: "b1" }).first().click({ button: "right" });
   await page.waitForTimeout(200);
-  await page.locator(".menu-dropdown .menu-item-label", { hasText: "行を上に挿入" }).click();
+  await pickSub(page, "行", "上に挿入");
   await page.waitForTimeout(200);
   const afterInsertRow = await docText(page);
   ok(`(E) 表: 行を上に挿入で行数が増える\n${afterInsertRow}`, afterInsertRow.split("\n").length === TABLE.split("\n").length + 1);
@@ -319,7 +327,7 @@ async function docText(page) {
   await setDocPlain(page, TABLE);
   await page.locator(".cm-table td", { hasText: "b1" }).first().click({ button: "right" });
   await page.waitForTimeout(200);
-  await page.locator(".menu-dropdown .menu-item-label", { hasText: "列を左に挿入" }).click();
+  await pickSub(page, "列", "左に挿入");
   await page.waitForTimeout(200);
   const afterInsertCol = await docText(page);
   // 右クリックしたのはB列(b1)のセルなので、「列を左に挿入」はA列とB列の間に空列を挿入する。
@@ -328,7 +336,7 @@ async function docText(page) {
   await setDocPlain(page, TABLE);
   await page.locator(".cm-table td", { hasText: "b1" }).first().click({ button: "right" });
   await page.waitForTimeout(200);
-  await page.locator(".menu-dropdown .menu-item-label", { hasText: "列を削除" }).click();
+  await pickSub(page, "列", "削除");
   await page.waitForTimeout(200);
   const afterDeleteCol = await docText(page);
   ok(`(E) 表: 列を削除でB列が消える\n${afterDeleteCol}`, !afterDeleteCol.includes("B") && !afterDeleteCol.includes("b1"));
@@ -336,7 +344,7 @@ async function docText(page) {
   await setDocPlain(page, TABLE);
   await page.locator(".cm-table td", { hasText: "a1" }).first().click({ button: "right" });
   await page.waitForTimeout(200);
-  await page.locator(".menu-dropdown .menu-item-label", { hasText: "行を削除" }).click();
+  await pickSub(page, "行", "削除");
   await page.waitForTimeout(200);
   const afterDeleteRow = await docText(page);
   ok(`(E) 表: 行を削除でその行が消える\n${afterDeleteRow}`, !afterDeleteRow.includes("a1") && afterDeleteRow.includes("a2"));
@@ -392,7 +400,7 @@ async function docText(page) {
   await page.locator(".cm-table td", { hasText: "b1" }).first().click({ button: "right" });
   await page.waitForTimeout(200);
   const tableMsg = await lastMsg(page, "open-context-menu");
-  const deleteColItem = findItem(tableMsg.items, "列を削除");
+  const deleteColItem = findItem(findItem(tableMsg.items, "列")?.submenu, "削除");
   ok("(E-2) 「列を削除」のidが取得できる", !!deleteColItem?.id);
   await page.evaluate((id) => window.__reply({ type: "menu-command", id }), deleteColItem.id);
   await page.waitForTimeout(200);

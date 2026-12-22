@@ -241,7 +241,8 @@ const SETTINGS_REPLY = {
     });
     for (const k of keysHere) foundKeys.add(k);
   }
-  const missing = ALL_KEYS.filter((k) => !foundKeys.has(k));
+  // spellCheckAutoCorrectは画面から変えられないので、欄ではなく案内文(値はそのまま保存する)
+  const missing = ALL_KEYS.filter((k) => !foundKeys.has(k) && k !== "spellCheckAutoCorrect");
   ok(`(e) docs/設定項目一覧.mdの全キー+editorPaddingLeft/RightがUI上に存在する(欠けているキー: ${JSON.stringify(missing)})`, missing.length === 0);
 
   // ---- バージョン情報カテゴリの中身 ----

@@ -212,11 +212,11 @@ async function cssVar(page, name) {
   }
   await page.waitForTimeout(200);
   const desc = await page.evaluate(() => {
-    const el = document.querySelector('[data-field="spellCheckAutoCorrect"]');
-    return el?.closest("label")?.textContent ?? "";
+    // この画面からは変えられないので、チェック欄ではなく案内文
+    return document.querySelector('[data-tip="spellCheckAutoCorrect"]')?.textContent ?? "";
   });
-  ok(`(5) spellCheckAutoCorrectの項目に「WebView2」「制御できません」等の説明が付いている (${JSON.stringify(desc)})`,
-    desc.includes("WebView2") && (desc.includes("制御できません") || desc.includes("Windows")));
+  ok(`(5) spellCheckAutoCorrectの項目に代わりにWindowsでの切り替え方が案内されている (${JSON.stringify(desc)})`,
+    desc.includes("Windows") && desc.includes("入力"));
   await page.close();
 }
 

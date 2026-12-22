@@ -199,6 +199,8 @@ function installDelayedBridge({ delay, reply }) {
   ok(`(B) 遅延応答到着後に正しい値が見える(quitOnLastWindowClosed=false→UIは反転してチェックON) 実際=${quitCheckedVal}`, quitCheckedVal === true);
 
   // ---- (C) 往復整合性: 何も触らず保存 ----
+  // 変更が無いと保存を押せないので、値は変えずに「変更あり」にする
+  await page.evaluate(() => { const nav = document.querySelector(".settings-nav-item"); nav.click(); const c = document.querySelector('.settings-content input[type="checkbox"][data-field]'); c.click(); c.click(); });
   await page.click('[data-act="save"]');
   await page.waitForTimeout(200);
   const sentSave = await page.evaluate(() => window.__sent.filter((m) => m.type === "save-settings"));
