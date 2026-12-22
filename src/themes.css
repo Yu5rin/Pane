@@ -191,13 +191,13 @@ html[data-theme="light"][data-light-theme="github"] {
   /* 実バグ3の修正。var(--accent)(#0969DA)とvar(--accent-soft)(#DDF4FF)の実測
      コントラスト比は4.56:1でAA基準(4.5)を満たすため、var(--accent)のまま使う。 */
   --menu-hover-fg: var(--accent);
-  --code-kw: #D03948;
-  --code-kw2: #D03948;
+  --code-kw: #C83745;
+  --code-kw2: #C83745;
   --code-var: #005CC5;
   --code-fn: #6F42C1;
   --code-str: #032F62;
-  --code-num: #228239;
-  --code-cmt: #6A737D;
+  --code-num: #217E37;
+  --code-cmt: #666E78;
   --code-type: #6F42C1;
   --code-prop: #005CC5;
   --code-op: var(--ink);
@@ -374,20 +374,20 @@ html[data-theme="dark"][data-dark-theme="nord"] {
   /* 実バグ3の修正。var(--accent)(#88C0D0)とvar(--accent-soft)(#3B4A52)の実測
      コントラスト比は4.59:1でAA基準を満たすため、var(--accent)のまま使う。 */
   --menu-hover-fg: var(--accent);
-  --code-kw: #81A1C1;
-  --code-kw2: #81A1C1;
+  --code-kw: #93AECA;
+  --code-kw2: #93AECA;
   --code-var: #D8DEE9;
   --code-fn: #88C0D0;
   --code-str: #A3BE8C;
-  --code-num: #B692AF;
+  --code-num: #C0A1BA;
   /* コメントの色。元の配色の値では背景との差が足りず読めなかった(2026-11 の点検。
      コードブロックの --code-bg とコードモードの --paper の両方に対して 4.5:1 未満)。
      元の色相を保ったまま、両方に対して 4.5:1 以上になるところまで寄せた値。旧値: #4C566A */
-  --code-cmt: #979DA9;
+  --code-cmt: #A6ABB5;
   --code-type: #8FBCBB;
   --code-prop: #D8DEE9;
-  --code-op: #81A1C1;
-  --code-regex: #CE8890;
+  --code-op: #93AECA;
+  --code-regex: #D69BA2;
   /* 依頼(ホバー強調色をテーマごとに個別実測): nordのvar(--accent)(#88C0D0、nord8の
      frost cyan)は--code-fnと同色で、コード中の関数名と紛れる懸念がある。Nord公式
      パレット(nordtheme.com)のnord13(aurora yellow、#EBCB8B)を転用する。寒色系で
@@ -472,11 +472,11 @@ html[data-theme="dark"][data-dark-theme="dracula"] {
   /* コメントの色。元の配色の値では背景との差が足りず読めなかった(2026-11 の点検。
      コードブロックの --code-bg とコードモードの --paper の両方に対して 4.5:1 未満)。
      元の色相を保ったまま、両方に対して 4.5:1 以上になるところまで寄せた値。旧値: #6272A4 */
-  --code-cmt: #8390B7;
+  --code-cmt: #94A0C1;
   --code-type: #8BE9FD;
   --code-prop: #8BE9FD;
   --code-op: #FF79C6;
-  --code-regex: #FF5555;
+  --code-regex: #FF7474;
   /* 依頼(ホバー強調色をテーマごとに個別実測): draculaのvar(--accent)(#BD93F9、
      Purple)は--code-num(数値・定数)と同色で紛れる懸念がある。Dracula公式
      Specification(spec.draculatheme.com)のGreen(#50FA7B)を転用する。Dracula
@@ -567,20 +567,20 @@ html[data-theme="dark"][data-dark-theme="solarized-dark"] {
      AA基準(4.5)を割り込む(9テーマ中もっとも厳しいケース)。白(#FFFFFF)なら
      9.60:1出るため、これで補正する。 */
   --menu-hover-fg: #FFFFFF;
-  --code-kw: #859900;
-  --code-kw2: #859900;
-  --code-var: #268BD2;
-  --code-fn: #898DD0;
-  --code-str: #2AA198;
-  --code-num: #2AA198;
+  --code-kw: #8B9E0D;
+  --code-kw2: #8B9E0D;
+  --code-var: #479CD9;
+  --code-fn: #8D90D1;
+  --code-str: #33A59C;
+  --code-num: #33A59C;
   /* コメントの色。元の配色の値では背景との差が足りず読めなかった(2026-11 の点検。
      コードブロックの --code-bg とコードモードの --paper の両方に対して 4.5:1 未満)。
      元の色相を保ったまま、両方に対して 4.5:1 以上になるところまで寄せた値。旧値: #586E75 */
-  --code-cmt: #809196;
-  --code-type: #B58900;
-  --code-prop: #268BD2;
+  --code-cmt: #88989C;
+  --code-type: #B98F0D;
+  --code-prop: #479CD9;
   --code-op: var(--ink);
-  --code-regex: #E56563;
+  --code-regex: #E7716F;
   /* 依頼(ホバー強調色をテーマごとに個別実測): solarized-darkのvar(--accent)
      (#268BD2、Solarized blue)は本文のリンク色と同じ色になるうえ、実測コントラスト比
      4.08と9テーマ中で低い部類。公式パレットのmagenta(#D33682)を試したが本文
@@ -802,16 +802,16 @@ html[data-theme="dark"][data-dark-theme="night"] {
   --code-kw2: #6dc1e7;
   --code-var: #9FB6C7;
   --code-fn: #D7BA7D;
-  --code-str: #DE9C72;
+  --code-str: #E0A27A;
   --code-num: #9FBF8F;
   /* コメントの色。元の配色の値では背景との差が足りず読めなかった(2026-11 の点検。
      コードブロックの --code-bg とコードモードの --paper の両方に対して 4.5:1 未満)。
      元の色相を保ったまま、両方に対して 4.5:1 以上になるところまで寄せた値。旧値: #6A7280 */
-  --code-cmt: #A0A5AE;
-  --code-type: #7FB4CA;
-  --code-prop: #8FA8C4;
+  --code-cmt: #ABB0B8;
+  --code-type: #84B7CC;
+  --code-prop: #9BB2CA;
   --code-op: var(--ink);
-  --code-regex: #DF9090;
+  --code-regex: #E39D9D;
   /* 依頼(ホバー強調色をテーマごとに個別実測): nightのvar(--accent)(#6dc1e7)は
      --code-kw/--code-kw2(キーワード色)と同色で紛れる懸念がある。このテーマの
      設計方針「霧がかった寒色グレーの中に暖色を一色差す」(上のコメント参照)に
