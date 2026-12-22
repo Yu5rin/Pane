@@ -24,3 +24,6 @@ release/
 
 # エージェントが作業中に作る走り書きの置き場(リポジトリには入れない)
 scratchpad/
+
+# Claude Code の個人用設定(端末ごとのフックなど)。リポジトリには入れない
+.claude/settings.local.json
