@@ -20,7 +20,7 @@ export function createSearchUI(editor, container) {
   panel.innerHTML = `
     <div class="search-row">
       <input id="search-query" type="text" placeholder="検索" autocomplete="off">
-      <span id="search-count" class="search-count"></span>
+      <span id="search-count" class="search-count" role="status"></span>
       <button id="search-prev" type="button" title="前を検索(Shift+F3)" aria-label="前を検索"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 15l-6-6-6 6"/></svg></button>
       <button id="search-next" type="button" title="次を検索(F3)" aria-label="次を検索"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
       <label class="search-toggle" data-tip="search-case"><input id="search-case" type="checkbox">Aa</label>
@@ -61,7 +61,7 @@ export function createSearchUI(editor, container) {
   }
   function updateCount() {
     const { count, index } = editor.getSearchMatchInfo();
-    els.count.textContent = els.query.value ? (count === 0 ? "見つかりません" : `${index + 1 >= 1 ? index + 1 : "-"} / ${count}`) : "";
+    els.count.textContent = els.query.value ? (count === 0 ? "見つかりません" : index < 0 ? `${count}件` : `${index + 1} / ${count}`) : "";
   }
 
   // 不具合3(初出)/バグ2(タブ切替での再発、ラウンド1)の修正: 検索パネルを開いたまま

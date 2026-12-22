@@ -709,6 +709,10 @@ internal sealed class MainForm : Form
         }
     }
 
+    /// <summary>確認の文に出す対象の名前。ウィンドウを複数開いていると、どれの確認か分からないため。</summary>
+    private string DirtyTargetName() =>
+        _currentPath is null ? "無題の文書" : $"「{Path.GetFileName(_currentPath)}」";
+
     /// <summary>
     /// 未保存の変更がある場合、閉じる・新規作成・別のファイルを開く等、現在の文書を
     /// 置き換えるあらゆる操作の前に呼ぶ。保存する/しない/キャンセルを確認し、「保存する」が
@@ -721,7 +725,7 @@ internal sealed class MainForm : Form
 
         DialogResult choice = PaneDialog.Show(
             this,
-            "保存されていない変更があります。保存しますか?",
+            $"{DirtyTargetName()}に保存されていない変更があります。保存しますか?",
             "Pane",
             MessageBoxButtons.YesNoCancel,
             MessageBoxIcon.Warning);
@@ -1610,6 +1614,13 @@ internal sealed class MainForm : Form
                 _saveAllTabsCompletionSource?.TrySetResult(allTabsSaved);
                 _saveAllTabsCompletionSource = null;
                 break;
+            case "reopen-encoding":
+                if (root.TryGetProperty("encoding", out JsonElement reopenProp) && reopenProp.ValueKind == JsonValueKind.String)
+                {
+                    ReopenWithEncoding(TextFileService.ParseEncodingLabel(reopenProp.GetString() ?? ""));
+                }
+                break;
+
             case "set-encoding":
                 // ステータスバーからの明示的な文字コード変更(仕様書 第6.1節)。ここでは
                 // _currentEncodingを更新するだけでファイルへは書き込まない。次回保存
@@ -2463,7 +2474,31 @@ internal sealed class MainForm : Form
     /// <summary>
     /// ファイルダイアログ・コマンドライン引数・D&amp;D の3経路がすべてここを呼ぶ。
     /// </summary>
-    public void OpenFile(string path)
+    public void OpenFile(string path) => OpenFile(path, null);
+
+    /// <summary>
+    /// 今のファイルを、指定した文字コードで読み直す(仕様書 第6.1節)。自動判定が外れて文字化け
+    /// したときのためのもの。以前は文字コードを選び直しても保存時の指定が変わるだけで、説明書の
+    /// とおりに保存し直すと化けた本文が書き込まれていた。
+    /// 保存してから開き直す選択肢は出さない(化けた本文を保存させないため)。
+    /// </summary>
+    private void ReopenWithEncoding(FileEncodingKind encoding)
+    {
+        if (_currentPath is null) return;
+        if (IsDirty && PaneDialog.Show(
+                this,
+                $"「{Path.GetFileName(_currentPath)}」の保存していない変更を破棄して、開き直しますか?",
+                "Pane",
+                MessageBoxButtons.YesNo,
+                MessageBoxIcon.Warning,
+                defaultToCancel: true) != DialogResult.Yes)
+        {
+            return;
+        }
+        OpenFile(_currentPath, encoding);
+    }
+
+    private void OpenFile(string path, FileEncodingKind? forcedEncoding)
     {
         Logger.Write($"OpenFile: {PrivacyLogFormatter.ShortenPath(path)}");
         Logger.Debug($"OpenFile(フルパス): {path}");
@@ -2477,7 +2512,7 @@ internal sealed class MainForm : Form
         }
         try
         {
-            LoadResult result = TextFileService.Load(path);
+            LoadResult result = TextFileService.Load(path, forcedEncoding);
             _currentPath = path;
             RememberKnownContent(path, result.ContentHash);
             _currentEncoding = result.Encoding;
@@ -3868,7 +3903,7 @@ internal sealed class MainForm : Form
         // (src/dialog.jsのdanger:trueと揃えた方針。詳細はPaneDialog.ShowのdefaultToCancel引数を参照)。
         DialogResult choice = PaneDialog.Show(
             this,
-            $"このファイルは他のアプリケーションによって変更されました。再読み込みしますか?{unsavedWarning}",
+            $"「{Path.GetFileName(_currentPath)}」は他のアプリケーションによって変更されました。再読み込みしますか?{unsavedWarning}",
             "Pane",
             MessageBoxButtons.YesNo,
             MessageBoxIcon.Warning,

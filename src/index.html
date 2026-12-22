@@ -114,14 +114,14 @@
   </div>
   <div id="main-area">
     <div id="sidebar" class="collapsed">
-      <div class="sidebar-tabs">
-        <button type="button" class="sidebar-tab" data-panel="outline" data-tip="sidebar-tab-outline" title="アウトライン">
+      <div class="sidebar-tabs" role="tablist">
+        <button type="button" class="sidebar-tab" role="tab" data-panel="outline" data-tip="sidebar-tab-outline" title="アウトライン">
           <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16M4 12h10M4 18h13"/></svg>
         </button>
-        <button type="button" class="sidebar-tab" data-panel="files" data-tip="sidebar-tab-files" title="ファイルリスト">
+        <button type="button" class="sidebar-tab" role="tab" data-panel="files" data-tip="sidebar-tab-files" title="ファイルリスト">
           <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4"/></svg>
         </button>
-        <button type="button" class="sidebar-tab" data-panel="tree" data-tip="sidebar-tab-tree" title="ファイルツリー">
+        <button type="button" class="sidebar-tab" role="tab" data-panel="tree" data-tip="sidebar-tab-tree" title="ファイルツリー">
           <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M5 4v16M5 8h5M5 13h5M5 18h5"/><rect x="12" y="6" width="7" height="4" rx="1"/><rect x="12" y="15" width="7" height="4" rx="1"/></svg>
         </button>
       </div>
@@ -154,13 +154,13 @@
     <button id="status-remote-blocked" type="button" hidden title="この文書には読み込んでいない外部の画像・埋め込みがあります">外部リソースを読み込む</button>
     <span style="flex:1"></span>
     <!-- 未保存の変更があることを文字で示す(タイトルバーの"(未保存)"と対になる表示)。 -->
-    <span id="status-dirty" hidden>未保存</span>
+    <span id="status-dirty" role="status" hidden>未保存</span>
   </div>
   <!-- 内容からの編集モード自動判定(仕様書 第1章の拡張)の通知バナー。モーダルにはしない
        (常時ステータスバー付近に浮かぶだけで、入力の邪魔をしない)。main.jsが表示/文言/
        ボタンを制御する。 -->
   <div id="ad-banner" class="ad-banner" hidden>
-    <span id="ad-banner-text"></span>
+    <span id="ad-banner-text" role="status"></span>
     <button id="ad-banner-action" type="button" class="ad-banner-btn ad-banner-action" hidden></button>
     <button id="ad-banner-close" type="button" class="ad-banner-btn ad-banner-close" title="閉じる" aria-label="閉じる">閉じる</button>
   </div>

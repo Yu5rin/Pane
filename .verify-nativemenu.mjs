@@ -60,10 +60,10 @@ function lastOpenMenu(sent, menuName) {
     [...document.querySelectorAll("#menubar .menu-top")].some((b) => b.textContent === "表示" && b.classList.contains("open"))));
 
   // (b) 表示メニューは、まとまりごとに下の階層へ入れてある(MENU_LAYOUT。2026-11 の点検までは
-  // 32項目が1列に並んでいた)。上の階層は16項目で、折りたたみの12項目は「折りたたみ」の下にある。
+  // 32項目が1列に並んでいた)。上の階層は17項目で、折りたたみの12項目は「折りたたみ」の下にある。
   // 各項目にlabel/shortcut/enabled/checked/separatorAfterが入っている。
   const items = viewMsg.items;
-  ok(`(b) 表示メニューの上の階層が16項目 (実際=${items.length})`, items.length === 16);
+  ok(`(b) 表示メニューの上の階層が17項目 (実際=${items.length})`, items.length === 17);
   const foldGroup = items.find((it) => it.label === "折りたたみ");
   ok(`(b) 「折りたたみ」の下に12項目がある (実際=${foldGroup?.submenu?.length})`, foldGroup?.submenu?.length === 12);
   ok("(b) 下の階層の項目も、コマンドのidとショートカットを持つ",
@@ -340,7 +340,7 @@ function lastOpenMenu(sent, menuName) {
   const dropdown = await page.$(".menu-dropdown");
   ok("(g) ブリッジ無しでは従来どおりHTMLのドロップダウンが出る", dropdown !== null);
   const itemCount = await page.$$eval(".menu-dropdown .menu-item", (e) => e.length);
-  ok(`(g) HTMLドロップダウンの上の階層が16項目 (実際=${itemCount})`, itemCount === 16);
+  ok(`(g) HTMLドロップダウンの上の階層が17項目 (実際=${itemCount})`, itemCount === 17);
   // 下の階層(HTML版): 「編集モード」に乗ると、チェックの付いた3項目が出る。
   await page.hover(".menu-dropdown .menu-item:has-text('編集モード')");
   await page.waitForTimeout(200);

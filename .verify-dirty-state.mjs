@@ -321,7 +321,7 @@ async function openFile(page, { fileName = "sample.md", path = "C:\\work\\sample
   await page.click("#status-encoding");
   await page.waitForTimeout(150);
   const openMenuMsg = await lastMsg(page, "open-context-menu");
-  const utf16Item = (openMenuMsg?.items ?? []).find((it) => it.label === "UTF-16 LE");
+  const utf16Item = (openMenuMsg?.items?.[1]?.submenu ?? []).find((it) => it.label === "UTF-16 LE");
   ok("(H前提) 文字コードメニューにUTF-16 LEがある", !!utf16Item);
   await reply(page, { type: "menu-command", id: utf16Item?.id });
   await page.waitForTimeout(200);

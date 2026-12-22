@@ -136,7 +136,7 @@ const lineEndingText = (page) => page.textContent("#status-line-ending");
   await page.click("#status-encoding");
   await page.waitForTimeout(200);
   const encMsg = await lastMsg(page, "open-context-menu");
-  const sjisItem = findItem(encMsg?.items, "Shift_JIS");
+  const sjisItem = findItem(encMsg?.items?.[1]?.submenu, "Shift_JIS");
   await page.evaluate((id) => window.__reply({ type: "menu-command", id }), sjisItem.id);
   await page.waitForTimeout(200);
   await page.evaluate(() => window.__reply({ type: "menu-closed", menu: "__context__" }));

@@ -58,14 +58,15 @@ internal static class TextFileService
         return memory.ToArray();
     }
 
-    public static LoadResult Load(string path)
+    /// <param name="forced">指定すると自動判定せず、この文字コードで読む(「この文字コードで開き直す」)。</param>
+    public static LoadResult Load(string path, FileEncodingKind? forced = null)
     {
         // 読み込みが遅いのはファイルが大きいときだけとは限らない(ネットワークドライブ、
         // 同期フォルダ、ウイルス対策ソフトの介在)。閾値を超えたときだけ記録が残る。
         using (PerfWatch.Start($"ファイルの読み込み: {Path.GetFileName(path)}"))
         {
             byte[] bytes = ReadAllBytesShared(path);
-            return LoadBytes(bytes) with { ContentHash = System.Security.Cryptography.SHA256.HashData(bytes) };
+            return LoadBytes(bytes, forced) with { ContentHash = System.Security.Cryptography.SHA256.HashData(bytes) };
         }
     }
 
@@ -74,9 +75,21 @@ internal static class TextFileService
     /// ファイル用。WebView2は標準のDOM File APIでは実パスを公開しないため、JS側から
     /// バイト列で受け取ったものをここで同じエンコーディング判定にかける)。
     /// </summary>
-    public static LoadResult LoadBytes(byte[] bytes)
+    public static LoadResult LoadBytes(byte[] bytes, FileEncodingKind? forced = null)
     {
-        FileEncodingKind encoding = DetectEncoding(bytes, out int bomLength);
+        int bomLength;
+        FileEncodingKind encoding;
+        if (forced is FileEncodingKind chosen)
+        {
+            encoding = chosen;
+            bomLength = EncodingBom.Length(bytes, chosen);
+            // UTF-8を指定してBOMがあれば、BOM付きとして扱う(保存でBOMを落とさない)。
+            if (chosen == FileEncodingKind.Utf8 && bomLength > 0) encoding = FileEncodingKind.Utf8Bom;
+        }
+        else
+        {
+            encoding = DetectEncoding(bytes, out bomLength);
+        }
         string raw = DecodeBody(bytes, bomLength, encoding);
 
         LineEndingKind lineEnding = DetectLineEnding(raw);

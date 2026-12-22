@@ -2,7 +2,7 @@
 //   (1) 見出しを続けて押したときに、遅れて届く「前のメニューが閉じた」通知(menu-closed)で
 //       いま開いているメニューの状態まで消えてしまわないこと。
 //       → メニュー外クリックで close-menu が送られ続けること。
-//   (2) Alt単押し1回ごとにメニューバーの表示/非表示が切り替わること。
+//   (2) Alt単押し(とF10)でメニューバーへ移り、もう一度で本文へ戻ること。
 import pw from "playwright";
 const { chromium } = pw;
 const browser = await chromium.launch();
@@ -74,12 +74,24 @@ ok("(1) 4つ連続で押したあとも1回のメニュー外クリックで閉�
 // ---- (2) Alt単押し ----
 const menubarHidden = () => page.evaluate(() => document.querySelector("#menubar").classList.contains("hidden"));
 ok("(2) 初期状態ではメニューバーが表示されている", !(await menubarHidden()));
+const inMenuBar = () => page.evaluate(() => document.querySelector("#menubar").contains(document.activeElement));
 for (let i = 1; i <= 4; i++) {
   await page.keyboard.press("Alt");
   await page.waitForTimeout(120);
   const expected = i % 2 === 1;
-  ok(`(2) Alt ${i}回目で表示/非表示が切り替わる(非表示=${expected})`, (await menubarHidden()) === expected);
+  ok(`(2) Alt ${i}回目でメニューバーへ移る/戻る(中にいる=${expected})`, (await inMenuBar()) === expected && !(await menubarHidden()));
 }
+await page.keyboard.press("F10");
+await page.keyboard.press("ArrowRight");
+ok("(2) F10で移り、右矢印で隣の見出しへ", await page.evaluate(() => document.activeElement.textContent === "編集"));
+await page.keyboard.press("Escape");
+ok("(2) Escで本文へ戻る", !(await inMenuBar()));
+// 非表示にしていても、移っている間だけ出る。
+await page.evaluate(() => document.querySelector("#menubar").classList.add("hidden"));
+await page.keyboard.press("Alt");
+ok("(2) 非表示でもAltの間は出る", !(await menubarHidden()) && (await inMenuBar()));
+await page.keyboard.press("Alt");
+ok("(2) 戻るとまた隠れる", await menubarHidden());
 // Alt+他キーの組み合わせでは切り替わらない。
 const beforeAltShift = await menubarHidden();
 await page.keyboard.press("Alt+Shift+5");

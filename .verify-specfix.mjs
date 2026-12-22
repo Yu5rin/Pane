@@ -103,11 +103,15 @@ function findItem(items, label) {
   await page.waitForTimeout(250);
   const encMsg = await lastMsg(page, "open-context-menu");
   ok("(B) 文字コードクリックでopen-context-menuを送信", !!encMsg);
-  const encLabels = (encMsg?.items ?? []).map((i) => i.label);
+  ok("(B) 「開き直す」と「保存する」が分かれている", JSON.stringify(encMsg?.items?.map((i) => i.label)) === JSON.stringify(["この文字コードで開き直す", "この文字コードで保存する"]));
+  ok("(B) ファイルを開いていれば「開き直す」を選べる", encMsg?.items?.[0]?.enabled === true);
+  ok("(B) 「開き直す」はC#へ読み直しを頼む項目で、checkedは付かない", encMsg?.items?.[0]?.submenu?.every((i) => !i.checked));
+  const saveItems = encMsg?.items?.[1]?.submenu ?? [];
+  const encLabels = saveItems.map((i) => i.label);
   ok(`(B) 文字コードの5択が揃っている ${JSON.stringify(encLabels)}`,
     JSON.stringify(encLabels) === JSON.stringify(["UTF-8", "UTF-8 (BOM付き)", "UTF-16 LE", "UTF-16 BE", "Shift_JIS"]));
-  ok("(B) 現在の文字コード(UTF-8)にchecked", findItem(encMsg.items, "UTF-8")?.checked === true);
-  ok("(B) 他の文字コードにはcheckedが付かない", findItem(encMsg.items, "Shift_JIS")?.checked === false);
+  ok("(B) 現在の文字コード(UTF-8)にchecked", findItem(saveItems, "UTF-8")?.checked === true);
+  ok("(B) 他の文字コードにはcheckedが付かない", findItem(saveItems, "Shift_JIS")?.checked === false);
   await page.evaluate(() => window.__reply({ type: "menu-closed", menu: "__context__" }));
 
   await clearSent(page);
@@ -139,7 +143,7 @@ function findItem(items, label) {
   await page.click("#status-encoding");
   await page.waitForTimeout(200);
   const encMsg2 = await lastMsg(page, "open-context-menu");
-  const sjisItem = findItem(encMsg2.items, "Shift_JIS");
+  const sjisItem = findItem(encMsg2.items[1].submenu, "Shift_JIS");
   await page.evaluate((id) => window.__reply({ type: "menu-command", id }), sjisItem.id);
   await page.waitForTimeout(200);
   ok("(C) ステータスバーの文字コード表示がShift_JISに変わる", (await page.textContent("#status-encoding")).includes("Shift_JIS"));
@@ -185,7 +189,9 @@ function findItem(items, label) {
   await page.waitForTimeout(200);
   const dropdown = await page.$(".menu-dropdown");
   ok("(E) ブリッジ無しではHTMLの.menu-dropdownが出る", dropdown !== null);
-  const itemTexts = await page.$$eval(".menu-dropdown > .menu-item .menu-item-label", (els) => els.map((e) => e.textContent));
+  await page.hover(".menu-dropdown > .menu-item:nth-of-type(2)", { force: true }).catch(() => {});
+  await page.evaluate(() => document.querySelectorAll(".menu-dropdown > .menu-item")[1].dispatchEvent(new MouseEvent("mouseenter")));
+  const itemTexts = await page.$$eval(".menu-dropdown .menu-dropdown .menu-item-label", (els) => els.map((e) => e.textContent));
   ok(`(E) フォールバックにも文字コードの5択がある ${JSON.stringify(itemTexts)}`,
     JSON.stringify(itemTexts) === JSON.stringify(["UTF-8", "UTF-8 (BOM付き)", "UTF-16 LE", "UTF-16 BE", "Shift_JIS"]));
   // クリックで実際に選べる(表示が変わる)ことも確認する。ステータスバーが画面最下部にあるため
@@ -193,7 +199,7 @@ function findItem(items, label) {
   // 行わない。実機のネイティブポップアップならOSが自動調整する)。Playwrightのlocator.click()は
   // viewport外の要素を拒否する(force:trueでも拒否される)ため、DOM上のclick()を直接呼ぶ。
   await page.evaluate(() => {
-    const item = [...document.querySelectorAll(".menu-dropdown .menu-item-label")].find((e) => e.textContent === "Shift_JIS");
+    const item = [...document.querySelectorAll(".menu-dropdown .menu-dropdown .menu-item-label")].find((e) => e.textContent === "Shift_JIS");
     item.closest(".menu-item").click();
   });
   await page.waitForTimeout(150);
