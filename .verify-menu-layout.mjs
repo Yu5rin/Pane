@@ -119,8 +119,8 @@ const errors = [];
   await page.evaluate(() => window.__reply({ type: "file-opened", text: "function a() {\n  return 1;\n}\n", fileName: "a.js", path: "C:\\a.js", encoding: "UTF-8", lineEnding: "LF" }));
   await page.waitForTimeout(800);
   const para = await openMenu("段落", "Paragraph");
-  ok("(6) コードの文書では、段落メニューの見出し1が灰色になる", para.find((i) => i.id === "para.h1")?.enabled === false);
-  ok("(6) コードの文書でも、インデントは使える", para.find((i) => i.id === "para.indent")?.enabled === true);
+  ok("(6) コードの文書では、段落メニューの見出し1が灰色になる", para.find((i) => i.label === "見出し")?.submenu?.find((i) => i.id === "para.h1")?.enabled === false);
+  ok("(6) コードの文書でも、インデントは使える", para.find((i) => i.label === "リスト")?.submenu?.find((i) => i.id === "para.indent")?.enabled === true);
   await page.close();
 }
 

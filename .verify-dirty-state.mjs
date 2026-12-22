@@ -61,7 +61,8 @@ async function lastMsg(page, type) {
   return arr[arr.length - 1] ?? null;
 }
 async function isDirty(page) {
-  return !(await page.$eval("#status-dirty", (el) => el.hidden));
+  // 保存の直後は同じ場所に「保存しました」が出るので、文言でも見分ける。
+  return page.$eval("#status-dirty", (el) => !el.hidden && el.textContent === "未保存");
 }
 async function docText(page) {
   return page.$$eval(".cm-content .cm-line", (els) => els.map((e) => e.textContent).join("\n"));
