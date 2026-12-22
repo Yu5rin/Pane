@@ -204,7 +204,11 @@ export function createSidebar(editor, ctx) {
   }
 
   function setActiveTab() {
-    for (const btn of tabButtons) btn.classList.toggle("active", btn.dataset.panel === currentPanelName);
+    for (const btn of tabButtons) {
+      const active = btn.dataset.panel === currentPanelName;
+      btn.classList.toggle("active", active);
+      btn.setAttribute("aria-selected", String(active));
+    }
   }
 
   function renderEmpty(message) {

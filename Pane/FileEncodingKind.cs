@@ -16,3 +16,23 @@ internal enum FileEncodingKind
     Utf16Be,
     ShiftJis,
 }
+
+/// <summary>文字コードを指定して開き直すとき(仕様書 第6.1節)の、先頭のBOMの扱い。</summary>
+internal static class EncodingBom
+{
+    /// <summary>
+    /// 指定した文字コードのBOMが先頭にあれば、その長さ(読み飛ばすバイト数)。無ければ0。
+    /// 違う文字コードのBOMは読み飛ばさない(指定された文字コードでそのまま読む)。
+    /// </summary>
+    internal static int Length(ReadOnlySpan<byte> bytes, FileEncodingKind kind)
+    {
+        ReadOnlySpan<byte> bom = kind switch
+        {
+            FileEncodingKind.Utf8 or FileEncodingKind.Utf8Bom => [0xEF, 0xBB, 0xBF],
+            FileEncodingKind.Utf16Le => [0xFF, 0xFE],
+            FileEncodingKind.Utf16Be => [0xFE, 0xFF],
+            _ => [],
+        };
+        return bom.Length > 0 && bytes.StartsWith(bom) ? bom.Length : 0;
+    }
+}

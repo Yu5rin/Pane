@@ -150,9 +150,9 @@ export function buildCommands(ctx) {
     { id: "para.h4", menu: "Paragraph", label: "見出し4", shortcut: `${MOD}+4`, run: () => editor().applyAction("h4") },
     { id: "para.h5", menu: "Paragraph", label: "見出し5", shortcut: `${MOD}+5`, run: () => editor().applyAction("h5") },
     { id: "para.h6", menu: "Paragraph", label: "見出し6", shortcut: `${MOD}+6`, run: () => editor().applyAction("h6") },
-    { id: "para.p", menu: "Paragraph", label: "段落(見出し解除)", shortcut: `${MOD}+0`, run: () => editor().applyAction("h0") },
-    { id: "para.headingUp", menu: "Paragraph", label: "見出しレベルを上げる", shortcut: `${MOD}+=`, run: () => editor().applyAction("headingUp") },
-    { id: "para.headingDown", menu: "Paragraph", label: "見出しレベルを下げる", shortcut: `${MOD}+-`, run: () => editor().applyAction("headingDown"), separatorAfter: true },
+    { id: "para.p", menu: "Paragraph", label: "段落(見出し解除)", shortcut: `${MOD}+Shift+0`, run: () => editor().applyAction("h0") },
+    { id: "para.headingUp", menu: "Paragraph", label: "見出しレベルを上げる", shortcut: `${MOD}+Shift+=`, run: () => editor().applyAction("headingUp") },
+    { id: "para.headingDown", menu: "Paragraph", label: "見出しレベルを下げる", shortcut: `${MOD}+Shift+-`, run: () => editor().applyAction("headingDown"), separatorAfter: true },
     { id: "para.table", menu: "Paragraph", label: "表を挿入", shortcut: `${MOD}+T`, run: () => editor().applyAction("table") },
     { id: "para.codeblock", menu: "Paragraph", label: "コードブロックを挿入", shortcut: `${MOD}+Shift+K`, run: () => editor().applyAction("codeblock") },
     { id: "para.mathBlock", menu: "Paragraph", label: "数式ブロックを挿入", shortcut: `${MOD}+Shift+M`, run: () => editor().applyAction("mathBlock") },
@@ -243,10 +243,11 @@ export function buildCommands(ctx) {
     // ユーザーが例に挙げた項目そのもの)。
     { id: "view.foldAllBlockComments", menu: "View", label: "すべてのコメントブロックを折りたたむ", run: () => editor().foldAllBlockComments(), enabled: () => ctx.getState().mode === "code" && editor().isCodeFolding(), separatorAfter: true },
     { id: "view.gotoLine", menu: "Edit", label: "指定行へジャンプ", shortcut: `${MOD}+G`, run: app((c) => c.actions.gotoLineFlow()), separatorAfter: true },
+    { id: "view.menuBar", menu: "View", label: "メニューバーを表示", run: app((c) => c.actions.toggleMenuBar()), checked: () => { const bar = document.getElementById("menubar"); return !!bar && !bar.classList.contains("hidden") && bar.dataset.temp !== "1"; } },
     { id: "view.fullscreen", menu: "View", label: "全画面表示", shortcut: "F11", run: app((c) => c.actions.toggleFullscreen()), checked: () => ctx.getState().fullscreen },
-    { id: "view.zoomReset", menu: "View", label: "文字サイズを既定に戻す", shortcut: `${MOD}+Shift+0`, run: app((c) => c.actions.zoomReset()) },
-    { id: "view.zoomIn", menu: "View", label: "拡大", shortcut: `${MOD}+Shift+=`, run: app((c) => c.actions.zoomIn()) },
-    { id: "view.zoomOut", menu: "View", label: "縮小", shortcut: `${MOD}+Shift+-`, run: app((c) => c.actions.zoomOut()), separatorAfter: true },
+    { id: "view.zoomReset", menu: "View", label: "文字サイズを既定に戻す", shortcut: `${MOD}+0`, run: app((c) => c.actions.zoomReset()) },
+    { id: "view.zoomIn", menu: "View", label: "文字を大きく", shortcut: `${MOD}+=`, run: app((c) => c.actions.zoomIn()) },
+    { id: "view.zoomOut", menu: "View", label: "文字を小さく", shortcut: `${MOD}+-`, run: app((c) => c.actions.zoomOut()), separatorAfter: true },
     { id: "view.switchDocument", menu: "View", label: "開いている文書を切り替え", shortcut: `${MOD}+Tab`, run: app((c) => c.actions.switchDocument()) },
     { id: "view.alwaysOnTop", menu: "View", label: "常に手前に表示", run: app((c) => c.actions.toggleAlwaysOnTop()), checked: () => ctx.getState().alwaysOnTop, separatorAfter: true },
     { id: "view.wordCount", menu: "View", label: "文字数カウントの表示", run: app((c) => c.actions.toggleWordCount()), checked: () => ctx.getState().showWordCount, separatorAfter: true },
@@ -406,8 +407,8 @@ export const MENU_LAYOUT = {
       "view.foldLevel1", "view.foldLevel2", "view.foldLevel3", "view.foldLevel4", "view.foldLevel5", "---",
       "view.foldAllBlockComments",
     ] }, "---",
-    ["view.zoomIn", "文字を大きく"], ["view.zoomOut", "文字を小さく"], "view.zoomReset", "---",
-    "view.toggleTheme", "view.fullscreen", "view.alwaysOnTop", "view.switchDocument", "---",
+    "view.zoomIn", "view.zoomOut", "view.zoomReset", "---",
+    "view.menuBar", "view.toggleTheme", "view.fullscreen", "view.alwaysOnTop", "view.switchDocument", "---",
     "view.devtools",
   ],
   Paragraph: [
@@ -921,7 +922,10 @@ export function initMenuBar(container, commands, ctx) {
     });
   }
 
-  // Altキーでの表示・非表示トグル(仕様書 第10.1節・第10.4節)。
+  // Alt(またはF10)でメニューバーへ移る(仕様書 第10.4節)。Windowsの慣習に合わせた。
+  // 以前は Alt で表示・非表示を切り替えていて、誤って押すとメニューが消え、キーボードで
+  // メニューに入る手段も無かった。表示の切り替えは「表示 > メニューバーを表示」が受け持つ。
+  // 非表示にしているときは、移っている間だけ出す。
   // 単押しのAltのみを対象とし、Alt+他キーの組み合わせ(OS標準ショートカット等)は無視する。
   //
   // preventDefault()を必ず呼ぶのは、Alt単押しをWebView2の外(WinForms本体のウィンドウ
@@ -943,9 +947,65 @@ export function initMenuBar(container, commands, ctx) {
     if (!altArmed) return;
     altArmed = false;
     e.preventDefault();
-    container.classList.toggle("hidden");
     closeAll();
+    if (container.contains(document.activeElement)) leaveMenuBar();
+    else enterMenuBar();
   });
+
+  // メニューバーの中をキーボードで移る。
+  let returnFocus = null;
+  const barButtons = () => [...container.querySelectorAll("button")].filter((b) => !b.disabled && b.offsetParent !== null);
+  function hideIfTemporary() {
+    if (container.dataset.temp !== "1") return;
+    delete container.dataset.temp;
+    container.classList.add("hidden");
+  }
+  function enterMenuBar() {
+    returnFocus = document.activeElement;
+    if (container.classList.contains("hidden")) {
+      container.dataset.temp = "1";
+      container.classList.remove("hidden");
+    }
+    container.querySelector(".menu-top")?.focus();
+  }
+  function leaveMenuBar() {
+    hideIfTemporary();
+    returnFocus?.focus?.();
+    returnFocus = null;
+  }
+  window.addEventListener("keydown", (e) => {
+    if (e.key === "F10" && !e.ctrlKey && !e.shiftKey && !e.altKey) {
+      e.preventDefault();
+      if (container.contains(document.activeElement)) leaveMenuBar();
+      else enterMenuBar();
+    }
+  });
+  container.addEventListener("keydown", (e) => {
+    const buttons = barButtons();
+    const at = buttons.indexOf(document.activeElement);
+    if (at < 0) return;
+    if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
+      e.preventDefault();
+      closeAll();
+      buttons[(at + (e.key === "ArrowRight" ? 1 : -1) + buttons.length) % buttons.length].focus();
+    } else if (e.key === "ArrowDown" && document.activeElement.classList.contains("menu-top")) {
+      e.preventDefault();
+      document.activeElement.click();
+    } else if (e.key === "Escape") {
+      e.preventDefault();
+      closeAll();
+      leaveMenuBar();
+    }
+  });
+  // ほかの場所へフォーカスが移ったら、一時的に出していたメニューバーをしまう。
+  // メニューを開いた(フォーカスの行き先が無い)だけのときはしまわない。
+  container.addEventListener("focusout", (e) => {
+    if (e.relatedTarget && !container.contains(e.relatedTarget)) hideIfTemporary();
+  });
+  ctx.actions.toggleMenuBar = () => {
+    if (container.dataset.temp === "1") delete container.dataset.temp; // 一時表示中に選んだら、出したままにする
+    else container.classList.toggle("hidden");
+  };
 
   return { closeAll, handleMenuCommand, handleMenuClosed, handleMenuHoverSwitch };
 }
@@ -971,7 +1031,7 @@ export function initCommandPalette(root, commands, ctx) {
     overlay.className = "palette-overlay";
     // role="dialog" aria-modal="true"は設定画面(settings.js)・独自ダイアログ(dialog.js)と
     // 揃え、支援技術に「これはモーダルである」ことを伝える。
-    overlay.innerHTML = `<div class="palette" role="dialog" aria-modal="true" aria-label="コマンドパレット"><input id="palette-input" placeholder="コマンドを検索…" autocomplete="off"><ul id="palette-list"></ul></div>`;
+    overlay.innerHTML = `<div class="palette" role="dialog" aria-modal="true" aria-label="コマンドパレット"><input id="palette-input" placeholder="コマンドを検索…" autocomplete="off" role="combobox" aria-expanded="true" aria-controls="palette-list" aria-autocomplete="list"><ul id="palette-list" role="listbox"></ul></div>`;
     root.appendChild(overlay);
     const paletteEl = overlay.querySelector(".palette");
     const input = overlay.querySelector("#palette-input");
@@ -989,17 +1049,23 @@ export function initCommandPalette(root, commands, ctx) {
         li.className = "palette-empty";
         li.textContent = "一致するコマンドがありません";
         list.appendChild(li);
+        input.removeAttribute("aria-activedescendant");
         return;
       }
       filtered.forEach((cmd, i) => {
         const li = document.createElement("li");
         li.className = i === sel ? "sel" : "";
+        li.id = `palette-option-${i}`;
+        li.setAttribute("role", "option");
+        li.setAttribute("aria-selected", String(i === sel));
         const menuLabel = cmd.menu ? (MENU_LABELS[cmd.menu] ?? cmd.menu) : "";
         const keyText = shownShortcut(cmd.shortcut) || cmd.keyHint || "";
         li.innerHTML = `<span>${menuLabel ? menuLabel + ": " : ""}${cmd.label}</span>` + (keyText ? `<span class="palette-shortcut">${keyText}</span>` : "");
         li.addEventListener("mousedown", (e) => { e.preventDefault(); close(); cmd.run(); });
         list.appendChild(li);
       });
+      // 入力欄にフォーカスを置いたまま矢印で選ぶので、選んでいる項目をここで知らせる。
+      input.setAttribute("aria-activedescendant", `palette-option-${sel}`);
       // 矢印キーで選んでいる項目が一覧の外へ出ないようにする。
       list.children[sel]?.scrollIntoView({ block: "nearest" });
     }

@@ -998,8 +998,21 @@ function setLineEnding(label) {
   refreshDirty();
   bridge?.postMessage({ type: "set-line-ending", lineEnding: label });
 }
+// 「読み直す」と「保存の指定を変える」を分ける(仕様書 第6.1節)。1つにまとめていたときは、
+// 文字化けを直すつもりで選んでも読み直されず、そのまま保存すると化けた本文が残った。
 function buildEncodingMenuTree() {
-  return ENCODING_OPTIONS.map((label) => ({ label, checked: currentEncoding === label, run: () => setEncoding(label) }));
+  const canReopen = !!bridge && !!currentPath;
+  return [
+    {
+      label: "この文字コードで開き直す",
+      disabled: !canReopen,
+      submenu: ENCODING_OPTIONS.map((label) => ({ label, run: () => bridge?.postMessage({ type: "reopen-encoding", encoding: label }) })),
+    },
+    {
+      label: "この文字コードで保存する",
+      submenu: ENCODING_OPTIONS.map((label) => ({ label, checked: currentEncoding === label, run: () => setEncoding(label) })),
+    },
+  ];
 }
 function buildLineEndingMenuTree() {
   // 「混在」はcurrentLineEndingがそのまま入っているだけの状態(選択肢には含めない)なので、
