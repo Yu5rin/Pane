@@ -4158,7 +4158,13 @@ internal sealed class MainForm : Form
             // ---- キーボード ----
             keyBindings = settings.KeyBindings,
 
-            // ---- 詳細(サイドバーのファイルツリー表示に関わる部分のみ。enableDebugはC#専用のため含めない) ----
+            // ---- 詳細(サイドバーのファイルツリー表示に関わる部分と、メニューの出し分け) ----
+            // 開発者ツールは、使えるときだけメニューに並べる(2026-12の全画面の講評 F38)。
+#if DEBUG
+            devToolsEnabled = true,
+#else
+            devToolsEnabled = settings.EnableDebug,
+#endif
             showHiddenFilesInTree = settings.ShowHiddenFilesInTree,
             fileTreePatterns = settings.FileTreePatterns,
         });

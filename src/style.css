@@ -2040,3 +2040,21 @@ html mark.help-search-hit.current { background: var(--accent-ink); color: var(--
 #cm-host.search-open .cm-content { padding-top: var(--search-space) !important; }
 /* 全体を透かすと使えない理由の文が読めなくなる(2.2:1、講評 F41)。文字色だけを淡くする。 */
 #palette-list li.disabled { color: var(--ink-mute); cursor: default; }
+
+/* 一覧のホバーは選択より弱くし、Enterの対象(選択)が分かるようにする(講評 F22)。 */
+#palette-list li:not(.sel):hover { background: color-mix(in srgb, var(--row-hover) 55%, transparent); }
+/* タブがあふれている側の端を薄れさせ、続きがあることを示す(講評 F7)。 */
+.tabbar-list.more-left { mask-image: linear-gradient(to right, transparent, #000 28px); }
+.tabbar-list.more-right { mask-image: linear-gradient(to left, transparent, #000 28px); }
+.tabbar-list.more-left.more-right { mask-image: linear-gradient(to right, transparent, #000 28px, #000 calc(100% - 28px), transparent); }
+/* 変更が無い間の「保存」(講評 F31)。 */
+.settings-modal-actions .btn:disabled { opacity: .45; cursor: default; }
+/* キー割り当ての絞り込みと分類の見出し(講評 F14)。 */
+.kb-filter { font: inherit; font-size: 13px; width: 100%; box-sizing: border-box; margin-bottom: 8px; border: 1px solid var(--line); border-radius: 6px; padding: 6px 10px; background: var(--paper); color: var(--ink); }
+.kb-group { padding: 10px 12px 4px; font-size: 12px; font-weight: 600; color: var(--ink-sub); background: var(--paper); }
+/* 説明書は表とコードだけを横に送る(講評 F33)。確認画面の入力欄とボタンの間をあける(F35)。 */
+.help-article table { display: block; max-width: 100%; overflow-x: auto; }
+.help-article pre { max-width: 100%; overflow-x: auto; }
+.help-article { overflow-wrap: anywhere; }
+.pane-dialog-actions { margin-top: 14px; }
+@media (max-width: 720px) { .help-sidebar { width: 160px; } .help-article { padding: 24px 20px 48px; } }

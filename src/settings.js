@@ -631,6 +631,36 @@ export function createSettings(ctx, { mode = "modal" } = {}) {
   function markDirty() {
     dirty = true;
     setMessage("", false);
+    syncSaveButton();
+    syncDependencies();
+  }
+  // 変更が無い間は「保存」を押せないようにし、変更の有無が分かるようにする(2026-12の全画面の講評 F31)。
+  function syncSaveButton() {
+    if (saveBtn) saveBtn.disabled = !dirty;
+  }
+  // 別の設定の値しだいで効かない項目は、押せなくして理由を出す(F10)。
+  const DEPENDENCIES = [
+    { field: "imageCustomFolder", when: (d) => d.imageInsertAction === "custom", why: "画像を挿入したときの動作が「指定したフォルダにコピー」のときに使います" },
+    { field: "exportCustomWidthMm", when: (d) => d.exportPaperSize === "custom", why: "用紙サイズが「カスタム」のときに使います" },
+    { field: "exportCustomHeightMm", when: (d) => d.exportPaperSize === "custom", why: "用紙サイズが「カスタム」のときに使います" },
+    { field: "darkTheme", when: (d) => d.useSeparateThemeInDarkMode, why: "「ダークモードでは別のテーマを使う」を有効にすると選べます" },
+  ];
+  function syncDependencies() {
+    if (!draft || !contentEl) return;
+    for (const dep of DEPENDENCIES) {
+      const el = contentEl.querySelector(`[data-field="${dep.field}"]`);
+      if (!el) continue;
+      const enabled = !!dep.when(draft);
+      const row = el.closest("label, .settings-text-row") ?? el.parentElement;
+      for (const c of row.querySelectorAll("input, select, textarea, button")) c.disabled = !enabled;
+      let note = row.querySelector(".settings-disabled-why");
+      if (!enabled && !note) {
+        note = document.createElement("span");
+        note.className = "settings-field-desc settings-disabled-why";
+        note.textContent = dep.why;
+        row.appendChild(note);
+      } else if (enabled) note?.remove();
+    }
   }
 
   // ---- テーマのプレビュー(仕様書 第2.10節 C-06 / ユーザー要望「保存前でもプレビューしたい」) ----
@@ -807,6 +837,7 @@ export function createSettings(ctx, { mode = "modal" } = {}) {
       themeBaseline = null;
       tooltipBaseline = null;
       dirty = false;
+      syncSaveButton();
       searchQuery = "";
       if (searchInput) searchInput.value = "";
       blockedExtensions = [];
@@ -836,6 +867,7 @@ export function createSettings(ctx, { mode = "modal" } = {}) {
       themeBaseline = null;
       tooltipBaseline = null;
       dirty = false;
+      syncSaveButton();
       searchQuery = "";
       blockedExtensions = [];
     }
@@ -858,6 +890,7 @@ export function createSettings(ctx, { mode = "modal" } = {}) {
   // 無いが、ウィンドウ内でTabがループする挙動自体は同じく自然なので区別しない。
   function onDocumentKeydown(e) {
     if (capturingCommandId) return;
+    if (document.querySelector(".pane-dialog-actions")) return; // 確認の画面が出ている間は、そちらに任せる
     if (e.key === "Escape") { e.preventDefault(); requestClose(); return; }
     const modalEl = overlay?.querySelector(".settings-modal");
     if (modalEl) trapTabKey(e, modalEl);
@@ -885,6 +918,7 @@ export function createSettings(ctx, { mode = "modal" } = {}) {
     }
     activeCategory = category || activeCategory || "general";
     dirty = false;
+    syncSaveButton();
     buildShell();
     renderNav(); // カテゴリ一覧自体はdraft(get-settingsの応答)を待たずに出せる
     // 開く前にフォーカスがあった要素(設定ボタン等)を覚えつつ、検索欄へ初期フォーカスする
@@ -953,6 +987,7 @@ export function createSettings(ctx, { mode = "modal" } = {}) {
     fmRows = buildFmRows(draft.fileModeOverrides);
     blockedExtensions = [];
     dirty = false;
+    syncSaveButton();
     // この時点のテーマ関連4項目(=保存済みの値)をキャンセル時の戻し先として控えておく
     // (設定画面自身の初期配色は既にsettings-entry.js側の起動時処理(applyTheme)・
     // SettingsWindow.OnHandleCreatedが適用済みのため、ここではdocumentへの反映は行わず
@@ -1058,6 +1093,7 @@ export function createSettings(ctx, { mode = "modal" } = {}) {
       return;
     }
     dirty = false;
+    syncSaveButton();
     if (Array.isArray(msg.blockedExtensions) && msg.blockedExtensions.length) {
       // 一部の拡張子はWindows側の「既定のアプリ」で他アプリが選ばれているため反映されなかった。
       // 「ファイルの関連付け」カテゴリに警告を出したいので、モーダルは閉じずに残す。
@@ -1157,8 +1193,11 @@ export function createSettings(ctx, { mode = "modal" } = {}) {
     searchQuery = searchInput.value.trim();
     renderNav();
     const visible = visibleCategoryIds();
-    if (visible.length && !visible.includes(activeCategory)) {
-      activeCategory = visible[0];
+    if (!visible.length) {
+      contentEl.innerHTML = '<div class="settings-loading">一致する項目がありません</div>';
+    } else if (!visible.includes(activeCategory) || !contentEl.querySelector(".settings-group, .settings-intro")) {
+      if (!visible.includes(activeCategory)) activeCategory = visible[0];
+      renderNav();
       renderContent();
     }
   }
@@ -1390,8 +1429,8 @@ export function createSettings(ctx, { mode = "modal" } = {}) {
     el.innerHTML = `
       <div class="settings-group">
         <div class="settings-group-title">入力補助</div>
-        <label class="settings-checkbox-row" data-tip="autoPairing"><input type="checkbox" data-field="autoPairing"><span class="settings-checkbox-title">自動ペアリング<span class="settings-field-desc">括弧・引用符を入力すると自動的に閉じます</span></span></label>
-        ${fieldCheckbox("autoPairMarkdown", "Markdown記法の自動ペアリング", "例: <code>**</code> <code>_</code> などを自動的に閉じます")}
+        <label class="settings-checkbox-row" data-tip="autoPairing"><input type="checkbox" data-field="autoPairing"><span class="settings-checkbox-title">括弧と引用符を自動で閉じる<span class="settings-field-desc">開きの記号を入力すると、閉じの記号も入ります</span></span></label>
+        ${fieldCheckbox("autoPairMarkdown", "Markdownの記号も自動で閉じる", "例: <code>**</code> <code>_</code> などを自動的に閉じます")}
         ${fieldSelect("emojiAutocomplete", "絵文字の自動補完", [["off", "オフ"], ["esc", "Escで確定"], ["auto", "自動確定"]])}
         ${fieldCheckbox("liveRenderingShowSourceOnFocus", "カーソル行の記法を生表示")}
       </div>
@@ -1422,7 +1461,7 @@ export function createSettings(ctx, { mode = "modal" } = {}) {
       <div class="settings-group">
         <div class="settings-group-title">スペルチェック</div>
         ${fieldCheckbox("spellCheckEnabled", "スペルチェック")}
-        <label class="settings-checkbox-row" data-tip="spellCheckAutoCorrect"><input type="checkbox" data-field="spellCheckAutoCorrect"><span class="settings-checkbox-title">スペルチェックの自動修正を有効にする<span class="settings-field-desc">WebView2の制約により、この項目からは制御できません。Windowsの入力設定に従います</span></span></label>
+        <p class="settings-field-desc" data-tip="spellCheckAutoCorrect">スペルの自動修正は、Windowsの「設定 &gt; 時刻と言語 &gt; 入力」で切り替えます</p>
       </div>
       <div class="settings-group">
         <div class="settings-group-title">編集モードの自動判定</div>
@@ -1602,7 +1641,7 @@ export function createSettings(ctx, { mode = "modal" } = {}) {
       <div class="settings-group">
         <div class="settings-group-title">出力への追加(上級者向け)</div>
         ${fieldTextarea("exportAppendHead", "&lt;head&gt;内に追加するHTML", "エクスポートしたHTMLの&lt;head&gt;末尾にそのまま挿入します")}
-        ${fieldTextarea("exportAppendBody", "&lt;body&gt;内に追加するHTML", "エクスポートしたHTMLの&lt;body&gt;末尾にそのまま挿入します")}
+        ${fieldTextarea("exportAppendBody", "本文の末尾に追加するHTML", "エクスポートしたHTMLの本文(body)の最後に、そのまま挿入します")}
       </div>
       <div class="settings-group">
         <div class="settings-group-title">エクスポート先・後処理</div>
@@ -1611,7 +1650,7 @@ export function createSettings(ctx, { mode = "modal" } = {}) {
         ${fieldSelect("exportAfter", "エクスポート後の動作", [["none", "何もしない"], ["openFile", "ファイルを開く"], ["openFolder", "フォルダを開く"]])}
         ${fieldCheckbox("exportShowSaveDialog", "エクスポート時に保存ダイアログを表示")}
         ${fieldSelect("exportMathAs", "数式のエクスポート形式", [["svg", "SVG画像"], ["latex", "LaTeXソース"]])}
-        ${fieldCheckbox("exportReadYamlFrontMatter", "YAML Front Matterを読み取り")}
+        ${fieldCheckbox("exportReadYamlFrontMatter", "文書の先頭の設定欄(YAML Front Matter)を読み取る")}
       </div>`;
     wireCommonFields(el);
     wireBrowseButtons(el);
@@ -1963,16 +2002,24 @@ export function createSettings(ctx, { mode = "modal" } = {}) {
   }
 
   // ---- キーボード(キーバインド一覧、仕様書 C-10) ----
+  let keyFilter = "";
   function effectiveShortcut(cmd) {
-    return draft.keyBindings[cmd.id] || cmd.defaultShortcut || "";
+    const custom = draft.keyBindings[cmd.id];
+    if (custom === "none") return ""; // 別の命令へ置き換えて、割り当てを外した
+    return custom || cmd.defaultShortcut || "";
   }
 
   function renderKeybindings(el) {
     const commands = (ctx.commands ?? []).filter((c) => typeof c.run === "function");
     el.innerHTML = `
       <p class="settings-intro">行をクリックしたあと、割り当てたいキーを押してください。Escapeで取り消し、Deleteで既定に戻せます。</p>
+      <input type="search" class="kb-filter" placeholder="命令の名前やキーで絞り込む" aria-label="キー割り当ての一覧を絞り込む">
       <div class="kb-table" data-field="keyBindings"></div>`;
-    renderKeybindingRows(el.querySelector(".kb-table"), commands);
+    const table = el.querySelector(".kb-table");
+    const filter = el.querySelector(".kb-filter");
+    filter.value = keyFilter;
+    filter.addEventListener("input", () => { cancelActiveCapture(); keyFilter = filter.value; renderKeybindingRows(table, commands); });
+    renderKeybindingRows(table, commands);
   }
 
   function renderKeybindingRows(table, commands) {
@@ -1987,23 +2034,33 @@ export function createSettings(ctx, { mode = "modal" } = {}) {
       if (!byShortcut.has(sc)) byShortcut.set(sc, []);
       byShortcut.get(sc).push(cmd);
     }
-    table.innerHTML = commands.map((cmd) => {
+    const needle = keyFilter.trim().toLowerCase();
+    const menuOf = (cmd) => (cmd.menu ? (MENU_LABELS[cmd.menu] ?? cmd.menu) : "その他");
+    const shown = commands.filter((c) => !needle
+      || `${menuOf(c)} ${c.label} ${effectiveShortcut(c) || c.keyHint || ""}`.toLowerCase().includes(needle));
+    const groups = new Map();
+    for (const c of shown) {
+      if (!groups.has(menuOf(c))) groups.set(menuOf(c), []);
+      groups.get(menuOf(c)).push(c);
+    }
+    const rowHtml = (cmd) => {
       const fixedKey = effectiveShortcut(cmd) ? "" : (cmd.keyHint || "");
       const sc = effectiveShortcut(cmd) || fixedKey;
       const conflictWith = sc && byShortcut.get(sc).length > 1 ? byShortcut.get(sc).filter((c) => c.id !== cmd.id) : [];
       const capturing = capturingCommandId === cmd.id;
-      const menuLabel = cmd.menu ? (MENU_LABELS[cmd.menu] ?? cmd.menu) : "";
       // 捕捉中に割り当て不可なキーが押された場合は、重複警告と同じ見た目(kb-cell-warn)で
       // 理由を案内する。捕捉状態は続行するため、キー入力欄の表示("キーを押してください…")は変えない。
       const warnText = capturing && captureRejectMessage ? captureRejectMessage
         : (conflictWith.length && !capturing ? `${conflictWith.map((c) => c.label).join("・")} と重複` : "");
       return `
         <button type="button" class="kb-row${capturing ? " capturing" : ""}${conflictWith.length ? " conflict" : ""}" data-cmd="${cmd.id}">
-          <span class="kb-cell-label">${menuLabel ? menuLabel + ": " : ""}${cmd.label}</span>
+          <span class="kb-cell-label">${cmd.label}</span>
           <span class="kb-cell-shortcut">${capturing ? "キーを押してください…" : (sc ? `<kbd>${shownShortcut(sc)}</kbd>${fixedKey ? '<span class="kb-cell-fixed">基本のキー</span>' : ""}` : "(なし)")}</span>
           ${warnText ? `<span class="kb-cell-warn">${warnText}</span>` : ""}
         </button>`;
-    }).join("");
+    };
+    table.innerHTML = [...groups].map(([name, list]) => `<div class="kb-group">${name}</div>${list.map(rowHtml).join("")}`).join("")
+      || '<div class="kb-group">一致する命令がありません</div>';
     for (const row of table.querySelectorAll(".kb-row")) {
       row.addEventListener("click", () => startCapture(row.dataset.cmd, table, commands));
     }
@@ -2043,9 +2100,8 @@ export function createSettings(ctx, { mode = "modal" } = {}) {
         renderKeybindingRows(table, commands); // 捕捉状態は継続し、理由だけ表示して待ち続ける
         return;
       }
-      draft.keyBindings[cmdId] = combo;
-      markDirty();
       finishCapture();
+      assignShortcut(cmdId, combo, table, commands);
     }
     function finishCapture() {
       document.removeEventListener("keydown", onKeydown, true);
@@ -2057,6 +2113,23 @@ export function createSettings(ctx, { mode = "modal" } = {}) {
     }
     activeCaptureCleanup = finishCapture;
     document.addEventListener("keydown", onKeydown, true);
+  }
+
+  async function assignShortcut(cmdId, combo, table, commands) {
+    // 基本のキー(keyHint)は外せないので、置き換えの対象にしない(一覧の「と重複」で知らせる)。
+    const others = commands.filter((c) => c.id !== cmdId && effectiveShortcut(c) === combo);
+    if (others.length) {
+      const ok = await paneConfirm({
+        title: "割り当てを置き換えますか?",
+        message: `${shownShortcut(combo)} は「${others.map((c) => c.label).join("」「")}」に割り当てられています。置き換えると、そちらの割り当ては外れます。`,
+        okLabel: "置き換える",
+      });
+      if (!ok) return;
+      for (const c of others) draft.keyBindings[c.id] = "none";
+    }
+    draft.keyBindings[cmdId] = combo;
+    markDirty();
+    renderKeybindingRows(table, commands);
   }
 
   // ---- 詳細: 値ではなくアクションのボタン ----
@@ -2075,15 +2148,15 @@ export function createSettings(ctx, { mode = "modal" } = {}) {
   function renderAdvanced(el) {
     el.innerHTML = `
       <div class="settings-group">
-        ${fieldCheckbox("enableDebug", "開発者ツールを使えるようにする", "Shift+F12 で WebView2 の開発者ツールを開けるようになります。")}
+        ${fieldCheckbox("enableDebug", "開発者ツールを使えるようにする", "Shift+F12 で、画面の中身を調べる開発者ツールを開けるようになります。")}
         ${fieldCheckbox("verboseLogging", "詳細ログを記録する", "普段は起動・保存・エラーなどの節目だけを記録します。これを有効にすると、メニュー操作や画面の更新まで1つ残らず記録します。不具合の報告を求められたときだけ使ってください(ログが読みにくくなります)。")}
         ${fieldCheckbox("showHiddenFilesInTree", "隠しファイルを表示")}
       </div>
       <div class="settings-group">
-        ${fieldTextarea("fileTreePatterns", "ファイルツリー・全文検索の除外パターン", "1行に1パターン(glob)。<code>!</code>で始めると除外の否定になります。", { lines: true, rows: 4 })}
+        ${fieldTextarea("fileTreePatterns", "ファイルツリー・全文検索の除外パターン", "1行に1つ、<code>*.log</code> のように <code>*</code> を使って指定します。<code>!</code>で始めた行は、除外から外します。", { lines: true, rows: 4 })}
       </div>
       <div class="settings-group">
-        ${fieldCheckbox("addToPath", "コマンドラインからのPane起動を有効化", "exeのあるフォルダをユーザー環境変数PATHへ追加します(管理者権限は不要)。インストーラは使わない方針のため、この設定からのみ登録・解除します。<br>注意: PATHに追加したフォルダの中身は、他のアプリからも名前だけで実行できるようになります。ダウンロードしたフォルダのまま有効にせず、Pane専用のフォルダに置いてから有効にしてください。")}
+        ${fieldCheckbox("addToPath", "コマンド入力(ターミナル)からPaneを起動できるようにする", "Paneのあるフォルダを、コマンドを探す場所(環境変数PATH)へ追加します(管理者権限は不要)。インストーラは使わない方針のため、この設定からのみ登録・解除します。<br>注意: PATHに追加したフォルダの中身は、他のアプリからも名前だけで実行できるようになります。ダウンロードしたフォルダのまま有効にせず、Pane専用のフォルダに置いてから有効にしてください。")}
       </div>
       <div class="settings-group">
         <div class="settings-group-title">操作</div>
@@ -2367,6 +2440,8 @@ export function createSettings(ctx, { mode = "modal" } = {}) {
       case "versionInfo": renderVersionInfo(contentEl); break;
       default: renderGeneral(contentEl); break;
     }
+    syncSaveButton();
+    syncDependencies();
   }
 
   return { open, close: requestClose, isOpen, handleSettingsLoaded, handleEnvironmentLoaded, handleSaveResult };

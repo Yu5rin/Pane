@@ -5610,6 +5610,7 @@ export function createEditor(parent, { onChange, onFocus, onBlur, onCompositionC
     applyAction: (action, payload) => applyMdAction(view, action, payload),
     // 右クリックメニュー(docs/コンテキストメニュー仕様.md 第2章): クリック位置の文脈判定。
     resolveContextMenu: (x, y, targetEl) => resolveClickContext(view, x, y, targetEl),
+    isCursorInTable: () => !!tableNodeAt(view.state, view.state.selection.main.head),
     // リンクを開く/内部見出しへジャンプ(既存のクリック時の経路と同じ。外部サイトは
     // confirmOpenExternalを必ず通る)。modifierKeyをtrue固定にすることで、#見出しの
     // 内部アンカーもCtrlクリック相当としてジャンプさせる(右クリックメニューからの明示操作のため)。

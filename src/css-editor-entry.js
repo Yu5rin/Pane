@@ -184,12 +184,19 @@ document.body.innerHTML = `
   <div class="ce-main">
     <div class="ce-left">
       <div class="ce-form" id="ce-form"></div>
+      <button type="button" class="btn tiny ce-code-toggle" id="ce-code-toggle" aria-expanded="true">CSS欄を畳む</button>
       <div class="ce-code" id="ce-code"></div>
     </div>
     <iframe class="ce-preview" id="ce-preview" title="見本"></iframe>
   </div>`;
 
 const targetEl = document.getElementById("ce-target");
+const codeToggle = document.getElementById("ce-code-toggle");
+codeToggle.addEventListener("click", () => {
+  const collapsed = codeToggle.closest(".ce-left").classList.toggle("code-collapsed");
+  codeToggle.textContent = collapsed ? "CSS欄を開く" : "CSS欄を畳む";
+  codeToggle.setAttribute("aria-expanded", String(!collapsed));
+});
 const noticeEl = document.getElementById("ce-notice");
 const formEl = document.getElementById("ce-form");
 const saveBtn = document.getElementById("ce-save");
@@ -591,7 +598,8 @@ function loadInitial(msg) {
   targetPath = String(msg.targetPath ?? "");
   targetExists = !!msg.targetExists;
   overwriteConfirmed = false;
-  targetEl.textContent = targetPath ? `保存先: ${targetPath}` : "";
+  // 狭い幅では末尾が省略されるので、ファイル名を先に出す(全体の場所はツールチップ。講評 F36)。
+  targetEl.textContent = targetPath ? `保存先: ${targetPath.split(/[\\/]/).pop()}` : "";
   targetEl.title = targetPath;
   sourceNote = msg.source === "sample"
     ? "sample.css をもとに編集しています。保存すると別のファイルとして保存し、sample.css は変えません。"

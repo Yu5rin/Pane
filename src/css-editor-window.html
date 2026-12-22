@@ -53,6 +53,13 @@
   .ce-code { flex: 1; min-height: 0; position: relative; }
   .ce-code .cm-editor { height: 100%; }
   .ce-code .cm-scroller { font-family: var(--font-mono); font-size: 12.5px; line-height: 1.6; }
+  /* 狭い幅では帯を折り返し、ボタンの文字は折らない(講評 F5)。 */
+  .ce-bar { flex-wrap: wrap; }
+  .ce-bar button { white-space: nowrap; }
+  /* CSS欄を畳むと、入力欄が左側いっぱいに広がる(講評 F6)。 */
+  .ce-left.code-collapsed .ce-code { display: none; }
+  .ce-left.code-collapsed .ce-form { flex: 1; max-height: none; }
+  .ce-code-toggle { flex: none; align-self: flex-start; margin: 4px 12px; }
   .ce-preview { width: 100%; height: 100%; border: none; display: block; background: var(--paper); }
 </style>
 </head>

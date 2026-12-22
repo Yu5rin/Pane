@@ -54,7 +54,9 @@ export function buildCommands(ctx) {
       submenu: () => {
         const files = ctx.getState().recentFiles ?? [];
         if (!files.length) return [{ label: "(なし)", disabled: true }];
-        const entries = files.map((p) => ({ label: p, run: () => ctx.actions.openRecentFile(p) }));
+        // ファイル名を先に出し、置き場所は直上のフォルダ名だけを添える(2026-12の全画面の講評 F37)。
+        const label = (p) => { const parts = p.split(/[\\/]/); const name = parts.pop(); return parts.length ? `${name} — ${parts.pop()}` : name; };
+        const entries = files.map((p) => ({ label: label(p), run: () => ctx.actions.openRecentFile(p) }));
         // 一覧の下に、履歴を消す項目を置く(以前は設定の「詳細」まで行かないと消せなかった)。
         entries[entries.length - 1].separatorAfter = true;
         entries.push({ label: "履歴を消去", disabled: !ctx.bridge, run: () => ctx.actions.clearRecentFiles() });
@@ -127,7 +129,7 @@ export function buildCommands(ctx) {
     { id: "edit.selectStyleRange", menu: "Edit", label: "スタイル範囲を選択", shortcut: `${MOD}+E`, run: () => editor().applyAction("selectStyleRange") },
     { id: "edit.selectWord", menu: "Edit", label: "単語を選択", shortcut: `${MOD}+D`, run: () => editor().applyAction("selectWord") },
     { id: "edit.deleteWord", menu: "Edit", label: "単語を削除", shortcut: `${MOD}+Shift+D`, run: () => editor().applyAction("deleteWord") },
-    { id: "edit.deleteTableRow", menu: "Paragraph", label: "表の行を削除", shortcut: `${MOD}+Shift+Backspace`, run: () => editor().applyAction("deleteTableRow"), separatorAfter: true },
+    { id: "edit.deleteTableRow", menu: "Paragraph", label: "表の行を削除", shortcut: `${MOD}+Shift+Backspace`, enabled: () => ctx.getState().inTable, run: () => editor().applyAction("deleteTableRow"), separatorAfter: true },
     { id: "edit.docStart", menu: "Edit", label: "先頭へジャンプ", keyHint: `${MOD}+Home`, run: () => editor().applyAction("docStart") },
     { id: "edit.docEnd", menu: "Edit", label: "末尾へジャンプ", keyHint: `${MOD}+End`, run: () => editor().applyAction("docEnd") },
     { id: "edit.jumpToSelection", menu: "Edit", label: "選択箇所へジャンプ", shortcut: `${MOD}+J`, run: () => editor().applyAction("scrollToSelection"), separatorAfter: true },
@@ -252,7 +254,7 @@ export function buildCommands(ctx) {
     { id: "view.alwaysOnTop", menu: "View", label: "常に手前に表示", run: app((c) => c.actions.toggleAlwaysOnTop()), checked: () => ctx.getState().alwaysOnTop, separatorAfter: true },
     { id: "view.wordCount", menu: "View", label: "文字数カウントの表示", run: app((c) => c.actions.toggleWordCount()), checked: () => ctx.getState().showWordCount, separatorAfter: true },
     { id: "view.toggleTheme", menu: "View", label: "ライト/ダークを切り替え", run: app((c) => c.actions.toggleTheme()) },
-    { id: "view.devtools", menu: "View", label: "開発者ツール", shortcut: "Shift+F12", run: app((c) => c.actions.openDevTools()), enabled: () => !!ctx.bridge },
+    { id: "view.devtools", menu: "View", label: "開発者ツール", shortcut: "Shift+F12", hidden: (c) => !c.getState().devTools, run: app((c) => c.actions.openDevTools()), enabled: () => !!ctx.bridge },
   ];
 
   // Markdownの記法を書き込むコマンドは、Markdownの文書でだけ使えるようにする。
@@ -288,6 +290,7 @@ export function applyKeyBindings(commands, keyBindings) {
   for (const cmd of commands) {
     if (cmd.defaultShortcut === undefined) cmd.defaultShortcut = cmd.shortcut;
     const custom = keyBindings?.[cmd.id];
+    if (custom === "none") { cmd.shortcut = undefined; continue; } // 別の命令へ置き換えて外したもの
     // 設定ファイルに直接書き込まれた(手動編集/旧バージョン保存分の)値は、settings.js側の
     // 入力制限をすり抜けている可能性がある。ここでも同じ判定(isAssignableShortcut)を
     // 通し、修飾キーなしの単独文字キーのような危険な割り当てを弾いて既定値へフォールバック
@@ -813,10 +816,10 @@ export function initMenuBar(container, commands, ctx) {
   // クリックの配線と「いまの状態」の反映だけを行う。押したときの動作は必ずコマンド経由に
   // する(メニュー・ショートカット・コマンドパレットと完全に同じ経路を通す)。
   const runCommand = (id) => commands.find((c) => c.id === id)?.run();
-  const sidebarBtn = container.querySelector("#btn-menu-sidebar");
+  // サイドバーの切替はステータスバー左端のボタン(配線はmain.js)。ここでは状態の反映だけに使う。
+  const sidebarBtn = document.getElementById("status-sidebar");
   const sourceBtn = container.querySelector("#btn-menu-source");
   const copyAllBtn = container.querySelector("#btn-menu-copyall");
-  if (sidebarBtn) sidebarBtn.addEventListener("click", () => runCommand("view.sidebar"));
   if (sourceBtn) sourceBtn.addEventListener("click", () => runCommand("view.sourceMode"));
 
   // 押しても本文のカーソルを外さない(利用者要望)。
@@ -1032,7 +1035,7 @@ export function initCommandPalette(root, commands, ctx) {
     const available = commands.filter((c) => typeof c.run === "function" && !c.contextOnly && !(c.hidden?.(ctx) ?? false))
       .sort((a, b) => orderOf(a) - orderOf(b));
     const isUsable = (c) => !(c.grayed?.(ctx) ?? false) && (c.enabled ? c.enabled(ctx) : true);
-    const DISABLED_REASONS = { "file.quickOpen": "フォルダを開くと使えます", "file.reopenClosed": "閉じたファイルがありません" };
+    const DISABLED_REASONS = { "file.quickOpen": "フォルダを開くと使えます", "file.reopenClosed": "閉じたファイルがありません", "edit.deleteTableRow": "表の中で使えます" };
     const reasonOf = (c) => DISABLED_REASONS[c.id] ?? (c.id.startsWith("file.export") ? "エクスポート中です" : "今は使えません");
     overlay = document.createElement("div");
     overlay.className = "palette-overlay";
@@ -1044,7 +1047,21 @@ export function initCommandPalette(root, commands, ctx) {
     const input = overlay.querySelector("#palette-input");
     const list = overlay.querySelector("#palette-list");
     let sel = 0;
-    let filtered = available;
+    // 最近使った命令を先頭にする(2026-12の全画面の講評 F15)。覚えられなくても困らないので、
+    // localStorageが使えないときは並びを変えないだけにする。
+    const RECENT_KEY = "pane.palette.recent";
+    let recent = [];
+    try { recent = JSON.parse(localStorage.getItem(RECENT_KEY) || "[]"); } catch { /* 使えなければ空 */ }
+    const byRecent = [...available].sort((a, b) => {
+      const ia = recent.indexOf(a.id), ib = recent.indexOf(b.id);
+      return (ia < 0 ? recent.length : ia) - (ib < 0 ? recent.length : ib);
+    });
+    const runFromPalette = (cmd) => {
+      try { localStorage.setItem(RECENT_KEY, JSON.stringify([cmd.id, ...recent.filter((id) => id !== cmd.id)].slice(0, 5))); } catch { /* 同上 */ }
+      close();
+      cmd.run();
+    };
+    let filtered = byRecent;
     // UI点検第2弾 指摘9の修正: 絞り込み結果が0件のとき、以前は入力欄の下が
     // 空白のリストになり、「一致なし」なのか読み込み中なのか区別が付かなかった
     // (quick-open.jsの.palette-empty(フォルダ未読み込み時の案内)と同じクラス・
@@ -1070,7 +1087,7 @@ export function initCommandPalette(root, commands, ctx) {
         const menuLabel = cmd.menu ? (MENU_LABELS[cmd.menu] ?? cmd.menu) : "";
         const keyText = usable ? shownShortcut(cmd.shortcut) || cmd.keyHint || "" : reasonOf(cmd);
         li.innerHTML = `<span>${menuLabel ? menuLabel + ": " : ""}${cmd.label}</span>` + (keyText ? `<span class="palette-shortcut">${keyText}</span>` : "");
-        li.addEventListener("mousedown", (e) => { e.preventDefault(); if (!isUsable(cmd)) return; close(); cmd.run(); });
+        li.addEventListener("mousedown", (e) => { e.preventDefault(); if (!isUsable(cmd)) return; runFromPalette(cmd); });
         list.appendChild(li);
       });
       // 入力欄にフォーカスを置いたまま矢印で選ぶので、選んでいる項目をここで知らせる。
@@ -1086,7 +1103,7 @@ export function initCommandPalette(root, commands, ctx) {
       // メニューで付け替えている名前(「文字を大きく」「リンクを挿入…」、入っているサブメニューの名前)でも
       // 探せるようにする(以前はパレットの名前としか比べず、メニューに出ている名前で見つからなかった。
       // 2026-11 の総点検2)。
-      filtered = !q ? available : available.filter((c) => c.label.toLowerCase().includes(q)
+      filtered = !q ? byRecent : available.filter((c) => c.label.toLowerCase().includes(q)
         || menuName(c).includes(q)
         || (MENU_LABELS[c.menu] ?? c.menu ?? "").toLowerCase().includes(q)
         || (c.shortcut || c.keyHint || "").toLowerCase().includes(q));
@@ -1098,7 +1115,7 @@ export function initCommandPalette(root, commands, ctx) {
       if (e.key === "Escape") { close(); return; }
       if (e.key === "ArrowDown") { e.preventDefault(); sel = Math.min(filtered.length - 1, sel + 1); render(); return; }
       if (e.key === "ArrowUp") { e.preventDefault(); sel = Math.max(0, sel - 1); render(); return; }
-      if (e.key === "Enter") { e.preventDefault(); const cmd = filtered[sel]; if (cmd && isUsable(cmd)) { close(); cmd.run(); } return; }
+      if (e.key === "Enter") { e.preventDefault(); const cmd = filtered[sel]; if (cmd && isUsable(cmd)) runFromPalette(cmd); return; }
       // 一覧(li)側はTabで移動できる要素を持たない(結果はクリック/Enterで選ぶ設計のため)。
       // フォーカス可能なのは検索欄(input)のみなので、trapTabKeyを通すと自身にとどまり続け、
       // 結果的に背後のメニューバーへ抜けなくなる(focus-trap.js)。

@@ -23,9 +23,9 @@ export function createSearchUI(editor, container) {
       <span id="search-count" class="search-count" role="status"></span>
       <button id="search-prev" type="button" title="前を検索(Shift+F3)" aria-label="前を検索"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 15l-6-6-6 6"/></svg></button>
       <button id="search-next" type="button" title="次を検索(F3)" aria-label="次を検索"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
-      <label class="search-toggle" data-tip="search-case"><input id="search-case" type="checkbox">Aa</label>
+      <label class="search-toggle" data-tip="search-case" title="大文字と小文字を区別"><input id="search-case" type="checkbox">Aa</label>
       <label class="search-toggle" data-tip="search-word"><input id="search-word" type="checkbox">単語</label>
-      <label class="search-toggle" data-tip="search-regex"><input id="search-regex" type="checkbox">.*</label>
+      <label class="search-toggle" data-tip="search-regex" title="正規表現"><input id="search-regex" type="checkbox">.*</label>
       <button id="search-toggle-replace" type="button" title="置換を表示" aria-label="置換を表示" aria-expanded="false"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button>
       <button id="search-close" type="button" title="閉じる(Esc)" aria-label="閉じる"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
     </div>
