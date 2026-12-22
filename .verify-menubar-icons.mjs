@@ -237,6 +237,11 @@ const btnState = () => page.evaluate(() => ({
 
   // サイドバーを開いたあと、その中の要素へフォーカスを移せること
   // (本文へ固定しすぎて、サイドバーが操作できなくなっていないか)。
+  // 直前のEnterで閉じているので、開き直してから確かめる(閉じたサイドバーはinert)
+  if (!after) {
+    await page.click("#btn-menu-sidebar");
+    await page.waitForTimeout(300);
+  }
   const canFocus = await page.evaluate(() => {
     const el = document.querySelector("#sidebar input, #sidebar button, .sidebar input, .sidebar button");
     if (!el) return null;

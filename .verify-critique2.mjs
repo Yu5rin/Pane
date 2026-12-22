@@ -1,4 +1,4 @@
-// 全画面の講評(2026-12)で直した不具合の回帰確認。ポートは8199。
+// 全画面の講評(2026-12)で直した不具合の回帰確認。ポートは8204。
 //   F1: 確認画面の「キャンセル」にフォーカスがあるときEnterで実行されない
 //   F2: 検索語が無いF3・すべて置換で、CodeMirror標準の英語パネルが出ない
 //   F4: 閉じたサイドバーの中へTabで移れない
@@ -6,7 +6,7 @@
 import pw from "playwright";
 const { chromium } = pw;
 
-const BASE = "http://localhost:8199/index.html";
+const BASE = "http://localhost:8204/index.html";
 const browser = await chromium.launch();
 let okCount = 0, ngCount = 0;
 const ok = (label, cond) => { console.log(`${cond ? "OK  " : "NG  "} ${label}`); if (cond) okCount++; else ngCount++; };

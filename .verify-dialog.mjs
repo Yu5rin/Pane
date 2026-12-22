@@ -364,6 +364,16 @@ function dialogVisible(page) { return page.$(".pane-dialog-overlay"); }
   const deleteItem2 = findItem(menu?.items, "ごみ箱へ移動");
   await page.evaluate((id) => window.__reply({ type: "menu-command", id }), deleteItem2.id);
   await page.waitForTimeout(200);
+  // Enterはフォーカスのあるボタンに従う。dangerの確認は「キャンセル」が初期フォーカスなので送られない
+  await page.keyboard.press("Enter");
+  await page.waitForTimeout(150);
+  ok("(H) キャンセルにフォーカスがある状態のEnterではdelete-pathが送信されない", (await lastMsg(page, "delete-path")) === null);
+  await page.locator(".file-item", { hasText: "note.md" }).first().click({ button: "right" });
+  await page.waitForTimeout(200);
+  menu = await lastMsg(page, "open-context-menu");
+  await page.evaluate((id) => window.__reply({ type: "menu-command", id }), findItem(menu?.items, "ごみ箱へ移動").id);
+  await page.waitForTimeout(200);
+  await page.keyboard.press("Tab");
   await page.keyboard.press("Enter");
   await page.waitForTimeout(150);
   const deleteMsg = await lastMsg(page, "delete-path");
