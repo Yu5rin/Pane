@@ -69,7 +69,7 @@ async function typeQuery(page, q) {
 // 件数表示("3 / 25" または "見つかりません")から総数を読む。
 async function totalCount(page) {
   const t = (await page.textContent("#search-count")) || "";
-  const m = t.match(/\/\s*(\d+)/);
+  const m = t.match(/\/\s*(\d+)/) ?? t.match(/(\d+)件/);
   return m ? Number(m[1]) : 0;
 }
 const snap = (page) => page.evaluate(() => ({

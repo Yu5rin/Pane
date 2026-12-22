@@ -1174,7 +1174,7 @@ function renderFallbackTree(tree, x, y) {
       row.innerHTML = `<span class="menu-item-check">${n.checked ? "✓" : ""}</span>` +
         `<span class="menu-item-label">${n.label}</span>` +
         `<span class="menu-item-shortcut">${n.submenu ? "▶" : n.shortcut ? n.shortcut : (n.note ?? "")}</span>`;
-      if (n.submenu) {
+      if (n.submenu && enabled) {
         let subEl = null;
         row.addEventListener("mouseenter", () => {
           subEl?.remove();

@@ -70,10 +70,10 @@ ok("フォーカスモード解除で減光が消える", await page.evaluate(()
 
 // ---- View: 拡大縮小 ----
 const fs0 = await page.evaluate(() => getComputedStyle(document.querySelector(".cm-editor")).fontSize);
-await page.keyboard.press("Control+Shift+Equal");
+await page.keyboard.press("Control+Equal");
 await page.waitForTimeout(200);
 const fs1 = await page.evaluate(() => getComputedStyle(document.querySelector(".cm-editor")).fontSize);
-await page.keyboard.press("Control+Shift+Digit0");
+await page.keyboard.press("Control+Digit0");
 await page.waitForTimeout(200);
 const fs2 = await page.evaluate(() => getComputedStyle(document.querySelector(".cm-editor")).fontSize);
 ok(`拡大 ${fs0}->${fs1}`, fs0 !== fs1);

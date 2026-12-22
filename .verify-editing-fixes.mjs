@@ -54,7 +54,7 @@ const toEnd = async (page) => { await page.click(".cm-content"); await page.keyb
   await page.fill("#search-query", "\\new");
   await page.waitForTimeout(200);
   ok("(1) 正規表現オフで「\\new」を探すと、その文字のまま1件見つかる",
-    /1 \/ 1|- \/ 1/.test(await page.textContent("#search-count")), await page.textContent("#search-count"));
+    /1 \/ 1|^1件/.test(await page.textContent("#search-count")), await page.textContent("#search-count"));
   await page.fill("#replace-query", "\\t");
   await page.click("#replace-all");
   await page.waitForTimeout(200);
@@ -62,7 +62,7 @@ const toEnd = async (page) => { await page.click(".cm-content"); await page.keyb
   await page.check("#search-regex");
   await page.fill("#search-query", "行\\nnew");
   await page.waitForTimeout(200);
-  ok("(1) 正規表現オンでは「\\n」が改行として働く", /1$/.test((await page.textContent("#search-count")).trim()), await page.textContent("#search-count"));
+  ok("(1) 正規表現オンでは「\\n」が改行として働く", /(\/ 1|^1件)$/.test((await page.textContent("#search-count")).trim()), await page.textContent("#search-count"));
   await page.close();
 }
 

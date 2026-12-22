@@ -1005,7 +1005,7 @@ function buildEncodingMenuTree() {
   return [
     {
       label: "この文字コードで開き直す",
-      disabled: !canReopen,
+      enabled: canReopen,
       submenu: ENCODING_OPTIONS.map((label) => ({ label, run: () => bridge?.postMessage({ type: "reopen-encoding", encoding: label }) })),
     },
     {
