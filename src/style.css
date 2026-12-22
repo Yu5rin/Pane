@@ -281,9 +281,9 @@ html[data-theme="dark"] {
   --code-var: #001080;
   --code-fn: #795E26;
   --code-str: #A31515;
-  --code-num: #0B7C53;
-  --code-cmt: #008000;
-  --code-type: #25768E;
+  --code-num: #0B7B52;
+  --code-cmt: #007D00;
+  --code-type: #24748B;
   --code-prop: #001080;
   --code-op: var(--ink);
   --code-regex: #811F3F;
@@ -303,7 +303,7 @@ html[data-theme="dark"] {
   --code-type: #4EC9B0;
   --code-prop: #9CDCFE;
   --code-op: var(--ink);
-  --code-regex: #D16969;
+  --code-regex: #D26C6C;
 }
 
 /* ===== マークダウン記法拡張の配色(仕様書 第2.9節・第10.2節) =====
@@ -512,6 +512,11 @@ html[data-theme="dark"] #theme-moon { display: none; }
 .menu-item-check { width: 12px; flex: none; color: var(--accent-ink); }
 .menu-item-label { flex: 1; white-space: nowrap; max-width: 320px; overflow: hidden; text-overflow: ellipsis; }
 .menu-item-shortcut { color: var(--ink-sub); font-family: var(--font-mono); font-size: 10.5px; flex: none; }
+/* 選択の面(--accent-soft)の上では、補助の文字色(--ink-sub)が4.5:1を割るテーマがある(既定の明るいテーマで
+   4.27:1だった)。項目名と同じ、面の上で読めると確かめてある色にそろえる。 */
+.menu-item:hover:not(.disabled) .menu-item-shortcut { color: inherit; }
+#palette-list li.sel .palette-shortcut,
+#palette-list li:hover .palette-shortcut { color: inherit; }
 .menu-separator { height: 1px; background: var(--rule); margin: 4px 6px; }
 .menu-theme-btn { border: none; background: transparent; color: var(--ink-mute); font: inherit; cursor: pointer; padding: 4px 8px; border-radius: 6px; display: inline-flex; align-items: center; transition: color .18s, background-color .18s; }
 /* UI点検第2弾(自主点検で追加発見。指摘8と同根): var(--ink)をvar(--accent-soft)背景の
