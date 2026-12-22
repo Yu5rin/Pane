@@ -114,7 +114,7 @@ function mountDialog({ overlay, box, onEscape, onEnter, initialFocusEl }) {
 }
 
 // ブラウザ標準の確認ダイアログの置き換え。danger:true で「削除」等の破壊的操作用にOKボタンを警告色にする。
-export function paneConfirm({ title = "確認", message = "", okLabel = "OK", cancelLabel = "キャンセル", danger = false } = {}) {
+export function paneConfirm({ title = "確認", message = "", okLabel = "OK", cancelLabel = "キャンセル", extraLabel = "", danger = false } = {}) {
   return new Promise((resolve) => {
     const { overlay, box } = createOverlayAndBox();
     appendTitle(box, title);
@@ -125,6 +125,9 @@ export function paneConfirm({ title = "確認", message = "", okLabel = "OK", ca
     const cancelBtn = createButton(cancelLabel);
     const okBtn = createButton(okLabel, danger ? "pane-dialog-btn-danger" : "pane-dialog-btn-primary");
     actions.append(cancelBtn, okBtn);
+    // 3つ目の選択肢(「保存して閉じる」など)。安全な側なので、あれば初期フォーカスにする。
+    const extraBtn = extraLabel ? createButton(extraLabel, "pane-dialog-btn-primary") : null;
+    if (extraBtn) actions.appendChild(extraBtn);
     box.appendChild(actions);
 
     let destroy;
@@ -134,6 +137,7 @@ export function paneConfirm({ title = "確認", message = "", okLabel = "OK", ca
     }
     cancelBtn.addEventListener("click", () => finish(false));
     okBtn.addEventListener("click", () => finish(true));
+    extraBtn?.addEventListener("click", () => finish("extra"));
 
     // 既定はOK(confirmOpenExternalと同じくEnterでそのまま確定できるようにする)。
     // ただしdanger(破壊的操作の確認)のときは初期フォーカスをキャンセル側に置く。
@@ -142,7 +146,7 @@ export function paneConfirm({ title = "確認", message = "", okLabel = "OK", ca
     // Enterはフォーカスのあるボタンに従う(mountDialog参照)。ボタン以外にフォーカスがある
     // ときも、dangerでは何も実行しない。OKを選ぶにはTabで移ってから押す。
     const onEnter = danger ? () => {} : () => finish(true);
-    destroy = mountDialog({ overlay, box, onEscape: () => finish(false), onEnter, initialFocusEl: danger ? cancelBtn : okBtn });
+    destroy = mountDialog({ overlay, box, onEscape: () => finish(false), onEnter, initialFocusEl: extraBtn ?? (danger ? cancelBtn : okBtn) });
   });
 }
 

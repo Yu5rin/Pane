@@ -63,7 +63,7 @@ function lastOpenMenu(sent, menuName) {
   // 32項目が1列に並んでいた)。上の階層は17項目で、折りたたみの12項目は「折りたたみ」の下にある。
   // 各項目にlabel/shortcut/enabled/checked/separatorAfterが入っている。
   const items = viewMsg.items;
-  ok(`(b) 表示メニューの上の階層が17項目 (実際=${items.length})`, items.length === 17);
+  ok(`(b) 表示メニューの上の階層が16項目 (実際=${items.length})`, items.length === 16); // 開発者ツールは、設定で有効にしたときだけ出る
   const foldGroup = items.find((it) => it.label === "折りたたみ");
   ok(`(b) 「折りたたみ」の下に12項目がある (実際=${foldGroup?.submenu?.length})`, foldGroup?.submenu?.length === 12);
   ok("(b) 下の階層の項目も、コマンドのidとショートカットを持つ",
@@ -110,8 +110,8 @@ function lastOpenMenu(sent, menuName) {
   ok(`(d) submenu各項目に一意なidがある ${JSON.stringify(subIds)}`,
     subIds.length === 4 && new Set(subIds).size === 4 && subIds.every((id) => typeof id === "string" && id.startsWith("file.recentFiles/")));
   const recentLabels = recentEntry?.submenu.map((s) => s.label) ?? [];
-  ok(`(d) submenuのlabelが実際のファイルパスで、最後に「履歴を消去」がある ${JSON.stringify(recentLabels)}`,
-    JSON.stringify(recentLabels) === JSON.stringify(["C:\\work\\a.md", "C:\\work\\b.md", "C:\\work\\c.md", "履歴を消去"])
+  ok(`(d) submenuのlabelが「ファイル名 — フォルダ名」で、最後に「履歴を消去」がある ${JSON.stringify(recentLabels)}`,
+    JSON.stringify(recentLabels) === JSON.stringify(["a.md — work", "b.md — work", "c.md — work", "履歴を消去"])
     && recentEntry.submenu[2].separatorAfter === true);
 
   // (e) menu-commandを返すと対応するコマンドが実行される(例: view.wordWrap→折り返し表示切替)。
@@ -340,7 +340,7 @@ function lastOpenMenu(sent, menuName) {
   const dropdown = await page.$(".menu-dropdown");
   ok("(g) ブリッジ無しでは従来どおりHTMLのドロップダウンが出る", dropdown !== null);
   const itemCount = await page.$$eval(".menu-dropdown .menu-item", (e) => e.length);
-  ok(`(g) HTMLドロップダウンの上の階層が17項目 (実際=${itemCount})`, itemCount === 17);
+  ok(`(g) HTMLドロップダウンの上の階層が16項目 (実際=${itemCount})`, itemCount === 16);
   // 下の階層(HTML版): 「編集モード」に乗ると、チェックの付いた3項目が出る。
   await page.hover(".menu-dropdown .menu-item:has-text('編集モード')");
   await page.waitForTimeout(200);

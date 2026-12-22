@@ -647,6 +647,8 @@ export function createSidebar(editor, ctx) {
   // 検索欄に文字列が入っている間は、タブの選択状態はそのままに3パネルの代わりに
   // 検索結果を表示する(仕様書 S-04「パネル上端」の構成)。
   function renderActivePanelNow() {
+    // フォルダが無ければ検索できないので、欄を押せなくする(2026-12の全画面の講評 F29)。
+    for (const c of searchBarEl.querySelectorAll("input")) c.disabled = !folder;
     if (globalSearch.hasQuery()) {
       // フォルダが無いと検索は結果が出ないまま終わるので、理由と入口を出す。
       if (!folder) {

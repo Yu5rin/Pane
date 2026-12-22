@@ -19,7 +19,7 @@
 //       1.改行コードのラベル省略 2.文字コードのラベル省略 3.拡大率を非表示
 //       4.行・列を非表示 5.文字数を非表示 6.折り返しを非表示 7.改行コード(値ごと)を非表示
 //       8.文字コード(値ごと)を非表示 の順に畳まれること。どの幅でもステータスバーの高さが
-//       24pxを超えないこと。「設定」ボタン(#btn-settings)が存在しないこと。Ctrl+,で
+//       28pxを超えないこと。「設定」ボタン(#btn-settings)が存在しないこと。Ctrl+,で
 //       設定を開く操作(ブリッジありなのでopen-settings-window送信)が引き続き効くこと
 import pw from "playwright";
 const { chromium } = pw;
@@ -255,7 +255,7 @@ const lineEndingText = (page) => page.textContent("#status-line-ending");
     if (!seen.includes("lineEndingHidden") && cur.lineEndingHidden) seen.push("lineEndingHidden");
     if (!seen.includes("encodingHidden") && cur.encodingHidden) seen.push("encodingHidden");
   }
-  ok(`(H) 幅を狭めてもステータスバーの高さが24pxを超えない (最大=${maxHeight})`, maxHeight <= 24.5);
+  ok(`(H) 幅を狭めてもステータスバーの高さが28pxを超えない (最大=${maxHeight})`, maxHeight <= 28.5);
   ok("(H) 幅を狭めても本文エリア(#cm-host)と重ならない", !overlapFound);
   ok(`(H) 畳まれる順序が指定どおり(改行ラベル→文字コードラベル→拡大率→行列→文字数→折り返し→改行コード→文字コード) ${JSON.stringify(seen)}`,
     JSON.stringify(seen) === JSON.stringify(EVENTS));

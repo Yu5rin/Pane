@@ -117,7 +117,7 @@ internal sealed class TrayIcon : IDisposable
         if (recentFiles.Count == 0) recent.Enabled = false;
         foreach (string path in recentFiles)
         {
-            recent.DropDownItems.Add(Item(path.Replace("&", "&&"), () => _actions.OpenDocument(path), logName: "最近使ったファイル: " + PrivacyLogFormatter.ShortenPath(path)));
+            recent.DropDownItems.Add(Item(TrayIconLogic.RecentLabel(path).Replace("&", "&&"), () => _actions.OpenDocument(path), logName: "最近使ったファイル: " + PrivacyLogFormatter.ShortenPath(path)));
         }
         SetUpSubmenu(recent, renderer);
         _menu.Items.Add(recent);

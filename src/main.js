@@ -396,6 +396,7 @@ function refreshAllTooltips() {
 let defaultCopyFormat = "markdown"; // "markdown" | "html"(仕様書 第2.9.3節、設定で切替)
 let pandocAvailable = false;
 let recentFiles = [];
+let devToolsEnabled = false;
 // エクスポート・印刷の詳細設定(仕様書 docs/設定項目一覧.md「エクスポート・印刷」節)。
 // JS側で使う項目だけをここに保持し、C#側専用の項目(exportDefaultFolder等)もそのまま
 // 通過させてexport/printメッセージに乗せる(C#側で読む)。既定値はAppSettings.csと揃える。
@@ -1314,6 +1315,7 @@ function pushClosedFile(path) {
 function setReadOnly(readOnly) {
   editor.setEditable(!readOnly);
   isReadOnly = !!readOnly;
+  document.getElementById("status-readonly").hidden = !isReadOnly;
 }
 
 // PDF/PNG/印刷では、メニューバー等のUI chromeを除外し、CodeMirrorの仮想化
@@ -1500,7 +1502,9 @@ function getState() {
     // Editメニューの「切り取り」「コピー」を、選択が無いときはグレーにするために使う
     // (メニューを開くたびに評価されるが、選択範囲が空かどうかを見るだけなので軽い)。
     hasSelection: !editor.view.state.selection.main.empty,
+    inTable: editor.isCursorInTable(),
     recentFiles,
+    devTools: devToolsEnabled,
     sidebarOpen: sidebar.isOpen(),
     sidebarPanel: sidebar.currentPanel(),
     folderLoaded: !!folderData,
@@ -1770,8 +1774,14 @@ const ctx = {
     // ソースコードモード(V-05)・フォーカスモード(V-06)・タイプライターモード(V-07)。
     // いずれもcompartment切替の実体はeditor.js側に持ち、ここは単純なトグルの橋渡し。
     toggleSourceMode() { editor.setSourceMode(!editor.isSourceMode()); },
-    toggleFocusMode() { editor.setFocusMode(!editor.isFocusMode()); },
-    toggleTypewriterMode() { editor.setTypewriterMode(!editor.isTypewriterMode()); },
+    toggleFocusMode() {
+      editor.setFocusMode(!editor.isFocusMode());
+      document.getElementById("status-focus").hidden = !editor.isFocusMode();
+    },
+    toggleTypewriterMode() {
+      editor.setTypewriterMode(!editor.isTypewriterMode());
+      document.getElementById("status-typewriter").hidden = !editor.isTypewriterMode();
+    },
     // 全画面表示(V-08)・開いている文書を切り替え(V-11)・常に手前に表示(V-12)は
     // いずれもC#側(WinForms)が実体を持つため、メッセージを送るだけ。実際の状態は
     // "window-state"メッセージで折り返し届く(handleHostMessage参照)。
@@ -1840,6 +1850,7 @@ ctx.setTooltipLevel = setTooltipLevel;
 const sidebar = createSidebar(editor, ctx);
 ctx.actions.toggleSidebar = () => sidebar.toggle();
 ctx.actions.showSidebarPanel = (panel) => sidebar.showPanel(panel);
+statusSidebarBtn.addEventListener("mousedown", (e) => e.preventDefault()); // 本文のカーソルを外さない
 statusSidebarBtn.addEventListener("click", () => ctx.actions.toggleSidebar());
 
 // クイックオープン(仕様書 F-05)。sidebarと同様、ctxを必要とするためctx構築後に生成する。
@@ -1967,12 +1978,22 @@ function buildEditorContextMenuTree(c, e) {
     }
   } else if (info.kind === "table") {
     tree.push(
-      { label: "行を上に挿入", run: () => editor.applyAction("tableInsertRowAbove", info) },
-      { label: "行を下に挿入", run: () => editor.applyAction("tableInsertRowBelow", info) },
-      { label: "列を左に挿入", run: () => editor.applyAction("tableInsertColLeft", info) },
-      { label: "列を右に挿入", run: () => editor.applyAction("tableInsertColRight", info), separatorAfter: true },
-      { label: "行を削除", enabled: info.rowKind === "body", run: () => editor.applyAction("deleteTableRow") },
-      { label: "列を削除", enabled: info.cols > 1, run: () => editor.applyAction("tableDeleteCol", info) },
+      {
+        label: "行",
+        submenu: [
+          { label: "上に挿入", run: () => editor.applyAction("tableInsertRowAbove", info) },
+          { label: "下に挿入", run: () => editor.applyAction("tableInsertRowBelow", info), separatorAfter: true },
+          { label: "削除", enabled: info.rowKind === "body", run: () => editor.applyAction("deleteTableRow") },
+        ],
+      },
+      {
+        label: "列",
+        submenu: [
+          { label: "左に挿入", run: () => editor.applyAction("tableInsertColLeft", info) },
+          { label: "右に挿入", run: () => editor.applyAction("tableInsertColRight", info), separatorAfter: true },
+          { label: "削除", enabled: info.cols > 1, run: () => editor.applyAction("tableDeleteCol", info) },
+        ],
+      },
       { label: "表を削除", run: () => editor.applyAction("tableDelete"), separatorAfter: true },
       {
         label: "列の配置",
@@ -2383,7 +2404,18 @@ function renderTabs() {
   }
   tabbarListEl.scrollLeft = prevScrollLeft;
   tabbarListEl.querySelector(".tab-item.active")?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  updateTabOverflow();
 }
+function updateTabOverflow() {
+  const { scrollLeft, scrollWidth, clientWidth } = tabbarListEl;
+  tabbarListEl.classList.toggle("more-left", scrollLeft > 1);
+  tabbarListEl.classList.toggle("more-right", scrollLeft + clientWidth < scrollWidth - 1);
+}
+tabbarListEl?.addEventListener("scroll", updateTabOverflow, { passive: true });
+window.addEventListener("resize", () => {
+  tabbarListEl?.querySelector(".tab-item.active")?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  updateTabOverflow();
+});
 function clearTabDragOverClasses() {
   tabbarListEl.querySelectorAll(".drag-over-before, .drag-over-after")
     .forEach((el) => el.classList.remove("drag-over-before", "drag-over-after"));
@@ -2552,13 +2584,19 @@ async function closeTab(id) {
   if (!tab) return;
   if (id === activeTabId) saveActiveTabSnapshot();
   if (tab.dirty) {
-    const ok = await paneConfirm({
+    const choice = await paneConfirm({
       title: "閉じますか?",
-      message: `「${tab.fileName}」には保存されていない変更があります。閉じてもよろしいですか?`,
-      okLabel: "閉じる",
+      message: `「${tab.fileName}」には保存されていない変更があります。`,
+      okLabel: "保存せずに閉じる",
+      // 保存の完了を受け取れるのはアプリ版だけ(ブラウザ単体では待ち続けてしまう)。
+      extraLabel: bridge ? "保存して閉じる" : "",
       danger: true,
     });
-    if (!ok) return;
+    if (!choice) return;
+    if (choice === "extra") {
+      if (id !== activeTabId) switchToTab(id);
+      if (!(await saveFileAndWait(false))) return; // 保存をやめた・失敗したら閉じない
+    }
   }
   // 確認待ちの間にタブ自体が既に閉じられている(多重操作)可能性への保険。
   const idx = tabs.indexOf(tab);
@@ -3040,6 +3078,7 @@ async function handleHostMessage(msg) {
       syncTitleBarColor();
       // キーバインド(仕様書 C-10)。既存のcommands配列を直接書き換えるため、メニューバー・
       // コマンドパレット・ショートカット待受けはいずれも再起動なしに新しい割り当てを拾う。
+      devToolsEnabled = !!msg.devToolsEnabled;
       keyBindings = msg.keyBindings ?? {};
       applyKeyBindings(commands, keyBindings);
       // 編集モード決定(仕様書 第1章)の優先順位2・3を上書きする設定。ブリッジが無い

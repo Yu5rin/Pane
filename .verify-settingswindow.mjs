@@ -133,7 +133,8 @@ for (let i = 0; i < cats.length; i++) {
   );
   for (const k of keysHere) foundKeys.add(k);
 }
-const missing = ALL_KEYS.filter((k) => !foundKeys.has(k));
+// spellCheckAutoCorrectは画面から変えられないので、欄ではなく案内文(値はそのまま保存する)
+const missing = ALL_KEYS.filter((k) => !foundKeys.has(k) && k !== "spellCheckAutoCorrect");
 ok(`(b) 資料の全設定キーがUI上に存在する(不足0件) 不足: ${JSON.stringify(missing)}`, missing.length === 0);
 
 // (d) 拡張子ツリーが既定で折りたたまれており、分類をクリックすると開く
@@ -151,6 +152,8 @@ const firstCatExpanded = await page.$eval(".ft-category:first-child .ft-lang-lis
 ok("(d) 分類をクリックすると開く", firstCatExpanded);
 
 // (e) 開いて何も触らず保存 → save-settingsの内容がsettingsで流した値と完全一致する
+// 変更が無いと保存を押せないので、値は変えずに「変更あり」にする
+await page.evaluate(() => { const nav = document.querySelector(".settings-nav-item"); nav.click(); const c = document.querySelector('.settings-content input[type="checkbox"][data-field]'); c.click(); c.click(); });
 await page.click('[data-act="save"]');
 await page.waitForTimeout(200);
 const sentSave = await page.evaluate(() => window.__sent.filter((m) => m.type === "save-settings").pop());

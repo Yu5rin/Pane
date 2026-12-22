@@ -99,3 +99,13 @@ public class TrayIconLogicTests
         Assert.True(TrayIconLogic.Tooltip(0).Length <= 63);
     }
 }
+
+public class TrayIconRecentLabelTests
+{
+    [Fact]
+    public void ファイル名を先に出し直上のフォルダ名を添える()
+    {
+        Assert.Equal("memo.md — work", TrayIconLogic.RecentLabel(@"C:\Users\a\work\memo.md"));
+        Assert.Equal("memo.md", TrayIconLogic.RecentLabel("memo.md"));
+    }
+}

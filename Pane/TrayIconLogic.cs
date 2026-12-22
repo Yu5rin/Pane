@@ -60,6 +60,14 @@ internal static class TrayIconLogic
         return result;
     }
 
+    /// <summary>最近使ったファイルの表示名。ファイル名を先に出し、直上のフォルダ名だけを添える。</summary>
+    internal static string RecentLabel(string path)
+    {
+        string[] parts = path.Split('\\', '/');
+        string name = parts[^1];
+        return parts.Length > 1 && parts[^2].Length > 0 ? $"{name} — {parts[^2]}" : name;
+    }
+
     /// <summary>メニューの1項目に出せる文字数の上限。ウィンドウの題名が長いと、メニューが画面の幅を超える。</summary>
     internal const int MaxWindowLabelLength = 60;
 

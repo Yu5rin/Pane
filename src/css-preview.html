@@ -28,10 +28,12 @@
   /* ここから4行は index.html の <style> にある #statusbar の指定の写し。本物のステータスバーは
      style.css ではなく index.html に書かれているため、同じものをここにも置く
      (.verify-css-editor.mjs が index.html と同じかを確かめている)。 */
-  #statusbar { display: flex; gap: 16px; padding: 0 10px; height: 24px; align-items: center; border-top: 1px solid var(--rule); font-size: 11px; color: var(--chrome-fg); flex: none; font-family: var(--font-body); overflow: hidden; background: var(--chrome-bg); }
+  #statusbar { display: flex; gap: 16px; padding: 0 10px; height: 28px; align-items: center; border-top: 1px solid var(--rule); font-size: 11px; color: var(--chrome-fg); flex: none; font-family: var(--font-body); overflow: hidden; background: var(--chrome-bg); }
   #statusbar > * { white-space: nowrap; flex: none; }
-  #statusbar button { border: none; background: transparent; color: inherit; font: inherit; cursor: pointer; padding: 0 4px; min-height: 20px; }
-  #statusbar button:hover { color: var(--ink); }
+  #statusbar button { border: none; background: transparent; color: inherit; font: inherit; cursor: pointer; padding: 0 4px; min-height: 24px; border-radius: 4px; }
+  #statusbar button:hover { color: var(--menu-hover-fg, var(--accent)); background: var(--accent-soft); }
+  #statusbar #status-remote-blocked { color: var(--accent-ink); text-decoration: underline; }
+  #statusbar #status-sidebar[aria-pressed="true"] { color: var(--menu-hover-fg, var(--accent)); background: var(--accent-soft); }
 
   /* 「画面全体」でだけ見せる部品。Markdown・コードの見本では隠す。 */
   body:not(.view-chrome) .chrome-only { display: none !important; }
@@ -44,6 +46,9 @@
   .mock-popups .palette { width: 300px; }
   .mock-popups .pane-dialog-box { width: 300px; }
   .mock-note { flex: none; padding: 6px 16px 10px; font-size: 11.5px; color: var(--ink-sub); background: var(--paper); }
+  /* 狭い幅でもボタンの文字を折らない(講評 F5)。 */
+  .mock-popups { flex-wrap: wrap; overflow: hidden; }
+  .mock-popups button { white-space: nowrap; }
 </style>
 <!-- 編集中のカスタムCSS。本文ウィンドウ(main.js applyCustomCss)と同じく最後に読み込む。 -->
 <style id="custom-css"></style>
@@ -56,10 +61,7 @@
   </span></div>
   <div id="menubar" class="chrome-only">
     <span style="flex:1"></span>
-    <button class="menu-theme-btn" type="button" aria-pressed="true" title="サイドバーの表示切替">
-      <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4.5" width="18" height="15" rx="2"/><path d="M9.5 4.5v15"/></svg>
-    </button>
-    <button class="menu-theme-btn" type="button" aria-pressed="false" title="記法を隠さない表示">
+    <button class="menu-theme-btn" type="button" aria-pressed="true" title="記法を隠さない表示">
       <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="m9 8-4 4 4 4M15 8l4 4-4 4"/></svg>
     </button>
     <span class="menubar-sep" aria-hidden="true"></span>

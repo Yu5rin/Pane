@@ -32,7 +32,7 @@ await page.waitForSelector(".cm-content", { timeout: 15000 });
 await page.waitForTimeout(400);
 
 const btnState = () => page.evaluate(() => ({
-  sidebar: document.querySelector("#btn-menu-sidebar")?.getAttribute("aria-pressed"),
+  sidebar: document.querySelector("#status-sidebar")?.getAttribute("aria-pressed"),
   source: document.querySelector("#btn-menu-source")?.getAttribute("aria-pressed"),
   sourceDisabled: document.querySelector("#btn-menu-source")?.disabled,
   mode: window.__paneDebugCtx?.getState?.().mode,
@@ -43,7 +43,7 @@ const btnState = () => page.evaluate(() => ({
 // ---- (A) 並び ----
 {
   const order = await page.evaluate(() => [...document.querySelectorAll("#menubar button")].map((b) => b.id).filter(Boolean));
-  const want = ["btn-menu-sidebar", "btn-menu-source", "btn-menu-copyall", "btn-theme", "btn-menu-settings", "btn-menu-help"];
+  const want = ["btn-menu-source", "btn-menu-copyall", "btn-theme", "btn-menu-settings", "btn-menu-help"];
   ok(`(A) 右上のアイコンの並びが決めどおり(実際=${order.join(" → ")})`, JSON.stringify(order) === JSON.stringify(want));
 
   // 区切り(利用者要望)。全文コピーとテーマ切替のあいだに、文字ではなく罫線で入れる。
@@ -63,14 +63,14 @@ const btnState = () => page.evaluate(() => ({
   ok(`(A) 区切りは文字ではなく線で描き、読み上げ対象から外している(${sep?.w}x${sep?.h}px, 文字="${sep?.文字}")`,
     sep?.文字 === "" && sep?.読み上げ除外 === "true" && sep?.w >= 1 && sep?.h > 0);
 
-  const labels = await page.evaluate(() => ["#btn-menu-sidebar", "#btn-menu-source", "#btn-menu-copyall"]
+  const labels = await page.evaluate(() => ["#status-sidebar", "#btn-menu-source", "#btn-menu-copyall"]
     .map((s) => document.querySelector(s)?.getAttribute("aria-label")));
   ok(`(A) 3つとも読み上げ用の名前が付いている(実際=${JSON.stringify(labels)})`,
     labels.every((l) => typeof l === "string" && l.length > 0));
 
   // アイコンは文字ではなくSVGで描く(仕様書10.1節・CLAUDE.md。折りたたみマーカーが
   // フォント依存で読めなくなった件と同じ轍を踏まない)。
-  const svgOnly = await page.evaluate(() => ["#btn-menu-sidebar", "#btn-menu-source", "#btn-menu-copyall"]
+  const svgOnly = await page.evaluate(() => ["#status-sidebar", "#btn-menu-source", "#btn-menu-copyall"]
     .every((s) => { const b = document.querySelector(s); return b && b.textContent.trim() === "" && b.querySelectorAll("svg").length >= 1; }));
   ok("(A) 3つとも記号を文字ではなくSVGで描いている", svgOnly);
 }
@@ -81,12 +81,12 @@ const btnState = () => page.evaluate(() => ({
   ok(`(B) 初期はサイドバーOFF・記法表示OFF(実際 sidebar=${before.sidebar}, source=${before.source})`,
     before.sidebar === "false" && before.source === "false");
 
-  await page.click("#btn-menu-sidebar"); await page.waitForTimeout(250);
+  await page.click("#status-sidebar"); await page.waitForTimeout(250);
   const s1 = await btnState();
   ok(`(B) ボタンでサイドバーが開き、見た目もONになる(aria-pressed=${s1.sidebar}, 実際の開閉=${s1.sidebarOpen})`,
     s1.sidebar === "true" && s1.sidebarOpen === true);
 
-  await page.click("#btn-menu-sidebar"); await page.waitForTimeout(250);
+  await page.click("#status-sidebar"); await page.waitForTimeout(250);
   const s2 = await btnState();
   ok(`(B) もう一度押すと閉じ、OFFへ戻る(aria-pressed=${s2.sidebar})`, s2.sidebar === "false" && s2.sidebarOpen === false);
 
@@ -216,7 +216,7 @@ const btnState = () => page.evaluate(() => ({
   await page.waitForTimeout(200);
   const head0 = await page.evaluate(() => window.__paneDebugEditor.view.state.selection.main.head);
 
-  for (const id of ["#btn-menu-sidebar", "#btn-menu-source", "#btn-menu-copyall", "#btn-theme"]) {
+  for (const id of ["#status-sidebar", "#btn-menu-source", "#btn-menu-copyall", "#btn-theme"]) {
     await page.click(id);
     await page.waitForTimeout(250);
     const st = await page.evaluate(() => ({
@@ -229,7 +229,7 @@ const btnState = () => page.evaluate(() => ({
 
   // マウスを止めてもキーボードからは押せること(Tabで移動してEnter)。
   const before = await page.evaluate(() => window.__paneDebugCtx.getState().sidebarOpen);
-  await page.evaluate(() => document.querySelector("#btn-menu-sidebar").focus());
+  await page.evaluate(() => document.querySelector("#status-sidebar").focus());
   await page.keyboard.press("Enter");
   await page.waitForTimeout(300);
   const after = await page.evaluate(() => window.__paneDebugCtx.getState().sidebarOpen);
@@ -239,7 +239,7 @@ const btnState = () => page.evaluate(() => ({
   // (本文へ固定しすぎて、サイドバーが操作できなくなっていないか)。
   // 直前のEnterで閉じているので、開き直してから確かめる(閉じたサイドバーはinert)
   if (!after) {
-    await page.click("#btn-menu-sidebar");
+    await page.click("#status-sidebar");
     await page.waitForTimeout(300);
   }
   const canFocus = await page.evaluate(() => {

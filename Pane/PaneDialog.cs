@@ -350,52 +350,45 @@ internal static class PaneDialog
         private static void DrawIcon(Graphics g, MessageBoxIcon icon, Rectangle bounds)
         {
             g.SmoothingMode = SmoothingMode.AntiAlias;
-            g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAlias;
+            // 画面側のアイコン(仕様書 第10.1節: 24の升目・線幅1.75の線画)と同じ描き方にする。
+            // 以前は塗った図形に文字を重ねていて、この画面だけ別の製品のように見えた(2026-12の全画面の講評 F18)。
+            float unit = Math.Min(bounds.Width, bounds.Height) / 24f;
+            Color color = icon switch
+            {
+                MessageBoxIcon.Error => Color.FromArgb(211, 69, 62),
+                MessageBoxIcon.Warning => Color.FromArgb(184, 128, 16),
+                MessageBoxIcon.Question => Color.FromArgb(108, 99, 181),
+                _ => Color.FromArgb(59, 130, 196),
+            };
+            using var pen = new Pen(color, 1.75f * unit) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round };
+            PointF P(float x, float y) => new(bounds.Left + x * unit, bounds.Top + y * unit);
+            void Line(float x1, float y1, float x2, float y2) => g.DrawLine(pen, P(x1, y1), P(x2, y2));
+            void Dot(float x, float y) => Line(x, y, x + 0.01f, y);
+
+            if (icon == MessageBoxIcon.Warning) // Exclamationと同値
+            {
+                g.DrawPolygon(pen, new[] { P(12, 3), P(22, 20.5f), P(2, 20.5f) });
+                Line(12, 9.5f, 12, 14);
+                Dot(12, 17.2f);
+                return;
+            }
+            g.DrawEllipse(pen, bounds.Left + 2 * unit, bounds.Top + 2 * unit, 20 * unit, 20 * unit);
             switch (icon)
             {
                 case MessageBoxIcon.Error: // Hand/Stopと同値
-                    DrawGlyph(g, bounds, Color.FromArgb(211, 69, 62), Color.White, "×");
-                    break;
-                case MessageBoxIcon.Warning: // Exclamationと同値。三角形にする以外はDrawGlyphと同じ考え方
-                    DrawWarningTriangle(g, bounds);
+                    Line(8.5f, 8.5f, 15.5f, 15.5f);
+                    Line(15.5f, 8.5f, 8.5f, 15.5f);
                     break;
                 case MessageBoxIcon.Question:
-                    DrawGlyph(g, bounds, Color.FromArgb(108, 99, 181), Color.White, "?");
+                    g.DrawArc(pen, bounds.Left + 9 * unit, bounds.Top + 6.5f * unit, 6 * unit, 6 * unit, 180, 250);
+                    Line(12.9f, 12.3f, 12, 14.2f);
+                    Dot(12, 17.2f);
                     break;
                 case MessageBoxIcon.Information: // Asteriskと同値
-                    DrawGlyph(g, bounds, Color.FromArgb(59, 130, 196), Color.White, "i");
+                    Dot(12, 7.5f);
+                    Line(12, 11, 12, 16.5f);
                     break;
             }
-        }
-
-        /// <summary>円形の背景に1文字を中央揃えで描く(エラー・質問・情報アイコン共通の下地)。</summary>
-        private static void DrawGlyph(Graphics g, Rectangle bounds, Color fill, Color textColor, string glyph)
-        {
-            using var brush = new SolidBrush(fill);
-            g.FillEllipse(brush, bounds);
-            using var font = new Font(SystemFonts.MessageBoxFont?.FontFamily ?? FontFamily.GenericSansSerif, bounds.Height * 0.55f, FontStyle.Bold, GraphicsUnit.Pixel);
-            using var textBrush = new SolidBrush(textColor);
-            var format = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center };
-            g.DrawString(glyph, font, textBrush, bounds, format);
-        }
-
-        /// <summary>警告アイコン: 三角形の背景に"!"。</summary>
-        private static void DrawWarningTriangle(Graphics g, Rectangle bounds)
-        {
-            Point top = new(bounds.Left + bounds.Width / 2, bounds.Top);
-            Point right = new(bounds.Right, bounds.Bottom);
-            Point left = new(bounds.Left, bounds.Bottom);
-            using var path = new GraphicsPath();
-            path.AddPolygon(new[] { top, right, left });
-            using var brush = new SolidBrush(Color.FromArgb(230, 168, 46));
-            g.FillPath(brush, path);
-
-            using var font = new Font(SystemFonts.MessageBoxFont?.FontFamily ?? FontFamily.GenericSansSerif, bounds.Height * 0.45f, FontStyle.Bold, GraphicsUnit.Pixel);
-            using var textBrush = new SolidBrush(Color.FromArgb(51, 38, 0));
-            var format = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center };
-            // 三角形の重心はやや下寄りのため、文字は下側3分の2に寄せて視覚的な中央に近づける。
-            var textRect = new RectangleF(bounds.Left, bounds.Top + bounds.Height * 0.3f, bounds.Width, bounds.Height * 0.7f);
-            g.DrawString("!", font, textBrush, textRect, format);
         }
     }
 }

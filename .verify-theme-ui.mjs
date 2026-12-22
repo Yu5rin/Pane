@@ -24,7 +24,7 @@
 //       (--chrome-bg/--sidebar-bgの実際の解決値と一致するかをハードコードの16進値
 //       ではなくCSS変数の解決結果そのもので照合するため、値を書き換えても本テストの
 //       追従修正が要らない)。いずれのプリセットもサイドバーの色が本文と異なること。
-//   (D) ステータスバーの幅対応: 幅を段階的に狭めてheight24pxを超えない・本文と重ならない、
+//   (D) ステータスバーの幅対応: 幅を段階的に狭めてheight28pxを超えない・本文と重ならない、
 //       優先度の低い項目から順に隠れる、幅を戻すと再表示される、常に残す項目は残る
 //   (E) 設定画面のフォーカストラップ(Tab10回で外へ出ない・閉じたら元の要素へ戻る)
 //   (F) コマンドパレットのフォーカストラップ(同様)
@@ -302,7 +302,7 @@ function setPreset(page, { theme, lightTheme = "default", darkTheme = "default" 
     }
     prevHidden = hidden;
   }
-  ok("(D) 幅を狭めてもステータスバーのheightが24pxを超えない", maxHeight <= 24.5, `(最大=${maxHeight})`);
+  ok("(D) 幅を狭めてもステータスバーのheightが28pxを超えない", maxHeight <= 28.5, `(最大=${maxHeight})`);
   ok("(D) 幅を狭めても本文エリアと重ならない", !overlapFound);
   ok("(D) 幅を狭めると少なくとも1項目は隠れる", seenOrder.length > 0, JSON.stringify(seenOrder));
   // seenOrderはFIT_ORDERの先頭からの部分列になっているはず(優先度の低い項目から順に隠れる)。
