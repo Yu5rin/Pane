@@ -1,0 +1,589 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-22T16:46:03+00:00",
+  "title": "Design System: Pane",
+  "extensions": {
+    "colorMeta": {
+      "paper": {
+        "role": "neutral",
+        "displayName": "紙",
+        "canonical": "#FBFBFA",
+        "tonalRamp": [
+          "#292923",
+          "#4A4A3B",
+          "#696954",
+          "#88886D",
+          "#A4A48E",
+          "#C0C0B0",
+          "#DBDBD2",
+          "#F3F3F1"
+        ]
+      },
+      "surface": {
+        "role": "neutral",
+        "displayName": "浮いた面",
+        "canonical": "#FFFFFF",
+        "tonalRamp": [
+          "#262626",
+          "#424242",
+          "#5E5E5E",
+          "#7A7A7A",
+          "#999999",
+          "#B8B8B8",
+          "#D6D6D6",
+          "#F2F2F2"
+        ]
+      },
+      "chrome-bg": {
+        "role": "neutral",
+        "displayName": "机",
+        "canonical": "#EFF1F0",
+        "tonalRamp": [
+          "#242826",
+          "#3E4742",
+          "#58655E",
+          "#72837A",
+          "#92A099",
+          "#B3BCB8",
+          "#D3D9D6",
+          "#F2F3F2"
+        ]
+      },
+      "ink": {
+        "role": "neutral",
+        "displayName": "墨",
+        "canonical": "#1F2428",
+        "tonalRamp": [
+          "#23272A",
+          "#3A434B",
+          "#52606A",
+          "#6B7C8A",
+          "#8C9AA6",
+          "#AFB9C1",
+          "#D1D7DB",
+          "#F1F2F3"
+        ]
+      },
+      "ink-sub": {
+        "role": "neutral",
+        "displayName": "ink-sub",
+        "canonical": "#66707A",
+        "tonalRamp": [
+          "#242629",
+          "#3C4248",
+          "#565E67",
+          "#6F7A85",
+          "#9099A2",
+          "#B1B8BE",
+          "#D3D6DA",
+          "#F1F2F3"
+        ]
+      },
+      "ink-mute": {
+        "role": "neutral",
+        "displayName": "ink-mute",
+        "canonical": "#6B7378",
+        "tonalRamp": [
+          "#252728",
+          "#3F4346",
+          "#596064",
+          "#737C81",
+          "#939A9F",
+          "#B4B9BC",
+          "#D4D7D9",
+          "#F2F2F3"
+        ]
+      },
+      "chrome-fg": {
+        "role": "neutral",
+        "displayName": "chrome-fg",
+        "canonical": "#626A6E",
+        "tonalRamp": [
+          "#252728",
+          "#3E4446",
+          "#596064",
+          "#737D81",
+          "#939B9F",
+          "#B3B9BC",
+          "#D4D7D9",
+          "#F2F2F3"
+        ]
+      },
+      "rule": {
+        "role": "neutral",
+        "displayName": "罫",
+        "canonical": "#E4E7E6",
+        "tonalRamp": [
+          "#252827",
+          "#3E4644",
+          "#596460",
+          "#73827D",
+          "#939F9B",
+          "#B3BCB9",
+          "#D4D9D7",
+          "#F2F3F2"
+        ]
+      },
+      "line": {
+        "role": "neutral",
+        "displayName": "部品の枠",
+        "canonical": "#DCE2E0",
+        "tonalRamp": [
+          "#242927",
+          "#3C4944",
+          "#566761",
+          "#6F867E",
+          "#8FA39C",
+          "#B1BEBA",
+          "#D2DAD7",
+          "#F1F3F3"
+        ]
+      },
+      "accent": {
+        "role": "primary",
+        "displayName": "深い青緑",
+        "canonical": "#2F6F68",
+        "tonalRamp": [
+          "#1B312F",
+          "#275D57",
+          "#38857C",
+          "#49ACA1",
+          "#70C2B9",
+          "#9BD5CE",
+          "#C6E7E3",
+          "#EFF6F5"
+        ]
+      },
+      "accent-hover": {
+        "role": "primary",
+        "displayName": "accent-hover",
+        "canonical": "#0A5A56",
+        "tonalRamp": [
+          "#113C3A",
+          "#0D7772",
+          "#13AAA2",
+          "#18DCD3",
+          "#47EBE2",
+          "#7EF1EB",
+          "#B6F7F4",
+          "#EBF9F9"
+        ]
+      },
+      "accent-soft": {
+        "role": "primary",
+        "displayName": "青緑の薄い面",
+        "canonical": "#E1EFED",
+        "tonalRamp": [
+          "#1E2E2C",
+          "#2E5651",
+          "#427B73",
+          "#55A095",
+          "#7AB8AF",
+          "#A2CDC7",
+          "#CAE3DF",
+          "#F0F5F4"
+        ]
+      },
+      "code-bg": {
+        "role": "neutral",
+        "displayName": "code-bg",
+        "canonical": "#EEF1F3",
+        "tonalRamp": [
+          "#22272B",
+          "#37454E",
+          "#4E626F",
+          "#657F90",
+          "#879DAB",
+          "#ABBAC4",
+          "#CFD8DD",
+          "#F1F3F4"
+        ]
+      },
+      "input-bg": {
+        "role": "neutral",
+        "displayName": "input-bg",
+        "canonical": "#FAFBFB",
+        "tonalRamp": [
+          "#232929",
+          "#3B4A4A",
+          "#546969",
+          "#6D8888",
+          "#8EA4A4",
+          "#B0C0C0",
+          "#D2DBDB",
+          "#F1F3F3"
+        ]
+      },
+      "danger": {
+        "role": "semantic",
+        "displayName": "朱",
+        "canonical": "#B03A2E",
+        "tonalRamp": [
+          "#361917",
+          "#69231B",
+          "#963127",
+          "#C24033",
+          "#D5685D",
+          "#E1968E",
+          "#EEC3BE",
+          "#F7EEED"
+        ]
+      },
+      "danger-soft": {
+        "role": "semantic",
+        "displayName": "danger-soft",
+        "canonical": "#F9ECEA",
+        "tonalRamp": [
+          "#351B17",
+          "#67271D",
+          "#93382A",
+          "#BE4936",
+          "#D26F60",
+          "#DF9B90",
+          "#EDC6C0",
+          "#F7EFED"
+        ]
+      },
+      "on-accent": {
+        "role": "neutral",
+        "displayName": "on-accent",
+        "canonical": "#FFFFFF",
+        "tonalRamp": [
+          "#262626",
+          "#424242",
+          "#5E5E5E",
+          "#7A7A7A",
+          "#999999",
+          "#B8B8B8",
+          "#D6D6D6",
+          "#F2F2F2"
+        ]
+      },
+      "paper-dark": {
+        "role": "neutral",
+        "displayName": "紙",
+        "canonical": "#14171A",
+        "tonalRamp": [
+          "#23262A",
+          "#3A424B",
+          "#525E6B",
+          "#6A7A8A",
+          "#8C99A6",
+          "#AEB8C1",
+          "#D1D6DC",
+          "#F1F2F3"
+        ]
+      },
+      "surface-dark": {
+        "role": "neutral",
+        "displayName": "浮いた面",
+        "canonical": "#1C2226",
+        "tonalRamp": [
+          "#22272A",
+          "#38444C",
+          "#50616D",
+          "#687E8D",
+          "#8A9CA8",
+          "#ADBAC2",
+          "#D0D7DC",
+          "#F1F3F4"
+        ]
+      },
+      "chrome-bg-dark": {
+        "role": "neutral",
+        "displayName": "机",
+        "canonical": "#0E1012",
+        "tonalRamp": [
+          "#23262A",
+          "#3A424B",
+          "#535E6A",
+          "#6B7A8A",
+          "#8C99A6",
+          "#AFB8C1",
+          "#D1D6DB",
+          "#F1F2F3"
+        ]
+      },
+      "ink-dark": {
+        "role": "neutral",
+        "displayName": "墨",
+        "canonical": "#E4E7E5",
+        "tonalRamp": [
+          "#252826",
+          "#3E4641",
+          "#59645D",
+          "#738278",
+          "#939F97",
+          "#B3BCB6",
+          "#D4D9D5",
+          "#F2F3F2"
+        ]
+      },
+      "ink-sub-dark": {
+        "role": "neutral",
+        "displayName": "ink-sub-dark",
+        "canonical": "#93A0A8",
+        "tonalRamp": [
+          "#232729",
+          "#3B4449",
+          "#546169",
+          "#6D7E88",
+          "#8E9CA4",
+          "#B0B9BF",
+          "#D2D7DB",
+          "#F1F2F3"
+        ]
+      },
+      "ink-mute-dark": {
+        "role": "neutral",
+        "displayName": "ink-mute-dark",
+        "canonical": "#8A9296",
+        "tonalRamp": [
+          "#252728",
+          "#3F4346",
+          "#596063",
+          "#747D81",
+          "#939B9F",
+          "#B4B9BB",
+          "#D4D7D8",
+          "#F2F2F3"
+        ]
+      },
+      "rule-dark": {
+        "role": "neutral",
+        "displayName": "罫",
+        "canonical": "#242A2E",
+        "tonalRamp": [
+          "#23272A",
+          "#3A444A",
+          "#53616A",
+          "#6B7D89",
+          "#8D9BA5",
+          "#AFB9C0",
+          "#D1D7DB",
+          "#F1F2F3"
+        ]
+      },
+      "line-dark": {
+        "role": "neutral",
+        "displayName": "部品の枠",
+        "canonical": "#2C343A",
+        "tonalRamp": [
+          "#23272A",
+          "#39444B",
+          "#51606B",
+          "#6A7D8B",
+          "#8B9BA7",
+          "#AEB9C1",
+          "#D1D7DC",
+          "#F1F2F3"
+        ]
+      },
+      "accent-dark": {
+        "role": "primary",
+        "displayName": "深い青緑",
+        "canonical": "#6FB3A8",
+        "tonalRamp": [
+          "#1E2F2C",
+          "#2E5750",
+          "#417C72",
+          "#55A094",
+          "#79B9AE",
+          "#A2CEC7",
+          "#CAE3DF",
+          "#EFF5F4"
+        ]
+      },
+      "accent-soft-dark": {
+        "role": "primary",
+        "displayName": "青緑の薄い面",
+        "canonical": "#1E2C2B",
+        "tonalRamp": [
+          "#212B2B",
+          "#364F4D",
+          "#4C706E",
+          "#63928E",
+          "#86ACAA",
+          "#AAC5C3",
+          "#CEDEDD",
+          "#F1F4F4"
+        ]
+      },
+      "code-bg-dark": {
+        "role": "neutral",
+        "displayName": "code-bg-dark",
+        "canonical": "#0B0D0F",
+        "tonalRamp": [
+          "#22262A",
+          "#38424C",
+          "#505E6D",
+          "#687A8D",
+          "#8999A9",
+          "#ADB8C3",
+          "#D0D6DC",
+          "#F1F2F4"
+        ]
+      },
+      "danger-dark": {
+        "role": "semantic",
+        "displayName": "朱",
+        "canonical": "#E07B6E",
+        "tonalRamp": [
+          "#381915",
+          "#6D2117",
+          "#9B2F21",
+          "#CA3D2B",
+          "#DB6657",
+          "#E69489",
+          "#F1C2BC",
+          "#F8EEEC"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "headline": {
+        "displayName": "見出し1",
+        "purpose": "本文の大見出し"
+      },
+      "title": {
+        "displayName": "見出し2",
+        "purpose": "本文の中見出し"
+      },
+      "body": {
+        "displayName": "本文",
+        "purpose": "書いて読む文字"
+      },
+      "ui": {
+        "displayName": "UI",
+        "purpose": "メニューや一覧"
+      },
+      "label": {
+        "displayName": "ラベル",
+        "purpose": "ステータスバーと補足"
+      },
+      "mono": {
+        "displayName": "等幅",
+        "purpose": "コードとキー"
+      }
+    },
+    "shadows": [
+      {
+        "name": "浮き",
+        "value": "0 6px 24px rgba(16,24,32,.14)",
+        "purpose": "浮かぶパネル(明るいテーマ)"
+      },
+      {
+        "name": "浮き(暗)",
+        "value": "0 6px 24px rgba(0,0,0,.5)",
+        "purpose": "浮かぶパネル(暗いテーマ)"
+      }
+    ],
+    "motion": [
+      {
+        "name": "記法の表示",
+        "value": "120ms",
+        "purpose": "Markdown の記号の出し入れ"
+      },
+      {
+        "name": "パネル切替",
+        "value": "160ms",
+        "purpose": "パネルとタブの切り替え"
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "最小の窓",
+        "value": "640px"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "ボタン",
+      "kind": "button",
+      "refersTo": "button",
+      "description": "枠つきの控えめなボタン。",
+      "html": "<button class=\"ds-btn\">キャンセル</button>",
+      "css": ".ds-btn{font-family:var(--font-body);border-radius:6px;cursor:pointer;border:1px solid var(--line,#DCE2E0);background:var(--surface,#fff);color:var(--ink,#1F2428);padding:9px 16px;font-size:14px;font-weight:500} .ds-btn:hover{background:var(--accent-soft,#E1EFED)} .ds-btn:active{filter:brightness(.97)} .ds-btn:focus-visible{outline:2px solid var(--accent,#2F6F68);outline-offset:2px}"
+    },
+    {
+      "name": "主ボタン",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "いちばん勧める操作。",
+      "html": "<button class=\"ds-btn-primary\">保存</button>",
+      "css": ".ds-btn-primary{font-family:var(--font-body);border-radius:6px;cursor:pointer;border:1px solid var(--accent,#2F6F68);background:var(--accent,#2F6F68);color:#fff;padding:9px 16px;font-size:14px;font-weight:500} .ds-btn-primary:hover{background:var(--accent-hover,#0A5A56);border-color:var(--accent-hover,#0A5A56)} .ds-btn-primary:active{filter:brightness(.95)} .ds-btn-primary:focus-visible{outline:2px solid var(--accent,#2F6F68);outline-offset:2px}"
+    },
+    {
+      "name": "危険な操作のボタン",
+      "kind": "button",
+      "refersTo": "button-danger",
+      "description": "失われる操作。",
+      "html": "<button class=\"ds-btn-danger\">破棄する</button>",
+      "css": ".ds-btn-danger{font-family:var(--font-body);border-radius:6px;cursor:pointer;border:1px solid var(--line,#DCE2E0);background:var(--surface,#fff);color:var(--danger,#B03A2E);padding:9px 16px;font-size:14px;font-weight:500} .ds-btn-danger:hover{background:var(--danger-soft,#F9ECEA);border-color:var(--danger-soft,#F9ECEA)} .ds-btn-danger:active{filter:brightness(.97)} .ds-btn-danger:focus-visible{outline:2px solid var(--accent,#2F6F68);outline-offset:2px}"
+    },
+    {
+      "name": "メニュー",
+      "kind": "nav",
+      "refersTo": "menu-item",
+      "description": "浮かぶメニューと行。",
+      "html": "<div class=\"ds-menu\"><button class=\"ds-item\">新規作成<span class=\"ds-key\">Ctrl+N</span></button><button class=\"ds-item\">開く…<span class=\"ds-key\">Ctrl+O</span></button></div>",
+      "css": ".ds-menu{display:flex;flex-direction:column;min-width:240px;background:var(--surface,#fff);border:1px solid var(--line,#DCE2E0);border-radius:8px;box-shadow:0 6px 24px rgba(16,24,32,.14);padding:4px} .ds-item{font-family:var(--font-body);border-radius:6px;cursor:pointer;display:flex;justify-content:space-between;border:0;background:transparent;color:var(--ink,#1F2428);font-size:12.5px;padding:6px 10px;text-align:left} .ds-item:hover{background:var(--accent-soft,#E1EFED);color:var(--accent,#2F6F68)} .ds-item:active{filter:brightness(.97)} .ds-key{font-family:var(--font-mono);font-size:10.5px;color:var(--ink-sub,#66707A)} .ds-item:focus-visible{outline:2px solid var(--accent,#2F6F68);outline-offset:2px}"
+    },
+    {
+      "name": "入力欄",
+      "kind": "input",
+      "refersTo": "input",
+      "description": "検索などの1行入力。",
+      "html": "<input class=\"ds-input\" placeholder=\"検索\">",
+      "css": ".ds-input{font-family:var(--font-body);font-size:12.5px;border:1px solid var(--line,#DCE2E0);border-radius:6px;background:var(--paper,#FBFBFA);color:var(--ink,#1F2428);padding:4px 8px;width:190px} .ds-input:hover{border-color:var(--ink-mute,#6B7378)} .ds-input:focus-visible{outline:2px solid var(--accent,#2F6F68);outline-offset:-1px} .ds-input:active{border-color:var(--accent,#2F6F68)}"
+    },
+    {
+      "name": "ステータスバー",
+      "kind": "custom",
+      "refersTo": "statusbar",
+      "description": "下端の帯。",
+      "html": "<div class=\"ds-status\"><span>Markdown</span><span>UTF-8</span><span>CRLF</span></div>",
+      "css": ".ds-status{display:flex;gap:16px;align-items:center;height:24px;padding:0 10px;font-size:11px;font-family:var(--font-body);background:var(--chrome-bg,#EFF1F0);color:var(--chrome-fg,#626A6E);border-top:1px solid var(--rule,#E4E7E6)}"
+    }
+  ],
+  "narrative": {
+    "northStar": "静かな仕事机",
+    "overview": "机の上にあるのは紙(本文)だけで、道具は端に控えています。メニューバーとステータスバーは、本文より\nわずかに沈んだ面と1本の罫線で区切るだけにして、書いている人の目が本文から離れないようにします。\n必要な道具(メニュー、パレット、検索、ダイアログ)は、呼んだときだけ紙の上に一段浮かび、用が済めば消えます。\n\n暗い見た目は後付けではなく、明るい見た目と同じ重みで設計します。テーマは9種類あり、ここに書いた値は\n既定の明るいテーマと暗いテーマのものです。ほかの7テーマは、同じ役割の変数を `src/themes.css` で置き換えます。",
+    "keyCharacteristics": [
+      "本文が主役。本文の領域には枠も角丸もありません。",
+      "面の明暗と1pxの罫線で区切ります。影は浮かぶものにだけ付けます。",
+      "色は控えめな無彩色と、深い青緑の1色です。",
+      "アイコンと記号はすべて SVG(線幅1.75、16px)で、絵文字は使いません。"
+    ],
+    "rules": [
+      {
+        "name": "一色の決まり",
+        "body": "強調に使う色は深い青緑だけです。仕様書の目安は「アクセントは1画面に1箇所まで」です。",
+        "section": "colors"
+      },
+      {
+        "name": "浮くものだけの決まり",
+        "body": "影は浮かぶパネルにだけ付けます。常に画面にある部品には付けません。\n仕様書 10.1 は「影を使わない」と書いていますが、浮かぶものを例外とするのが実際の決まりです。",
+        "section": "elevation"
+      }
+    ],
+    "dos": [
+      "**Do** 本文として読む文字は、9テーマすべてでコントラスト比4.5以上にする。枠と目印は3以上。",
+      "**Do** 色と書体は CSS 変数から取り、テーマを変えても壊れないようにする。",
+      "**Do** アイコンは SVG(線幅1.75、16px)で描く。",
+      "**Do** 浮かぶパネルには、決まった1種類の影(`--shadow-pop`)だけを使う。"
+    ],
+    "donts": [
+      "**Don't** 絵文字や、文字で描いた記号をアイコンにしない。",
+      "**Don't** グラデーションや光彩を使わない。",
+      "**Don't** 本文の領域を枠やカードで囲まない。",
+      "**Don't** 仕様書に無い色や書体を、新しく持ち込まない。"
+    ]
+  },
+  "designMdFingerprint": {
+    "algorithm": "sha256",
+    "normalization": "lf-v1",
+    "digest": "155273ff80675f04649a8172794f69e6d3574533fc568ae655bf88da20936c9e"
+  }
+}
