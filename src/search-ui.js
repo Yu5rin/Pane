@@ -26,7 +26,7 @@ export function createSearchUI(editor, container) {
       <label class="search-toggle" data-tip="search-case"><input id="search-case" type="checkbox">Aa</label>
       <label class="search-toggle" data-tip="search-word"><input id="search-word" type="checkbox">単語</label>
       <label class="search-toggle" data-tip="search-regex"><input id="search-regex" type="checkbox">.*</label>
-      <button id="search-toggle-replace" type="button" title="置換を表示">置換</button>
+      <button id="search-toggle-replace" type="button" title="置換を表示" aria-label="置換を表示" aria-expanded="false"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button>
       <button id="search-close" type="button" title="閉じる(Esc)" aria-label="閉じる"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
     </div>
     <div class="search-row" id="replace-row" hidden>
@@ -45,6 +45,16 @@ export function createSearchUI(editor, container) {
     wordBox: panel.querySelector("#search-word"),
     regexBox: panel.querySelector("#search-regex"),
   };
+
+  // パネルが本文の先頭に重ならないよう、開いている間は本文の上に同じだけ余白を足す。
+  function syncSpace() {
+    const host = document.getElementById("cm-host");
+    if (!host) return;
+    host.classList.toggle("search-open", !panel.hidden);
+    if (!panel.hidden) host.style.setProperty("--search-space", `${panel.offsetHeight + 16}px`);
+    panel.querySelector("#search-toggle-replace").setAttribute("aria-expanded", String(!els.replaceRow.hidden));
+    editor.view.requestMeasure();
+  }
 
   function currentOptions() {
     return {
@@ -132,6 +142,7 @@ export function createSearchUI(editor, container) {
   panel.querySelector("#search-close").addEventListener("click", () => close());
   panel.querySelector("#search-toggle-replace").addEventListener("click", () => {
     els.replaceRow.hidden = !els.replaceRow.hidden;
+    syncSpace();
     if (!els.replaceRow.hidden) els.replaceQuery.focus();
   });
 
@@ -147,6 +158,7 @@ export function createSearchUI(editor, container) {
   function open(withReplace) {
     panel.hidden = false;
     els.replaceRow.hidden = !withReplace;
+    syncSpace();
     const view = editor.view;
     const sel = view.state.sliceDoc(view.state.selection.main.from, view.state.selection.main.to);
     if (sel && !sel.includes("\n")) els.query.value = sel;
@@ -156,6 +168,7 @@ export function createSearchUI(editor, container) {
   }
   function close() {
     panel.hidden = true;
+    syncSpace();
     cancelDebouncedUpdate();
     editor.setSearchQuery({ search: "" });
     editor.focus();

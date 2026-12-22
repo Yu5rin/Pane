@@ -84,6 +84,16 @@ export function createSidebar(editor, ctx) {
     <label class="search-toggle" data-tip="search-word" title="単語単位で検索"><input id="sidebar-search-word" type="checkbox">単語</label>
     <label class="search-toggle" data-tip="search-regex" title="正規表現"><input id="sidebar-search-regex" type="checkbox">.*</label>`;
   sidebarEl.insertBefore(searchBarEl, bodyEl);
+  // 検索欄は使うときだけ出す(常に出すと約100pxを占め、一覧が狭くなる)。
+  searchBarEl.hidden = true;
+  const searchToggleEl = document.createElement("button");
+  searchToggleEl.type = "button";
+  searchToggleEl.className = "sidebar-search-toggle";
+  searchToggleEl.title = "フォルダ内を検索 (Ctrl+Shift+F)";
+  searchToggleEl.setAttribute("aria-label", "フォルダ内を検索");
+  searchToggleEl.setAttribute("aria-expanded", "false");
+  searchToggleEl.innerHTML = `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="6"/><path d="m20 20-4.5-4.5"/></svg>`;
+  sidebarEl.querySelector(".sidebar-tabs").appendChild(searchToggleEl);
   const searchInputEl = searchBarEl.querySelector("#sidebar-search-input");
   const searchCaseEl = searchBarEl.querySelector("#sidebar-search-case");
   const searchWordEl = searchBarEl.querySelector("#sidebar-search-word");
@@ -189,6 +199,26 @@ export function createSidebar(editor, ctx) {
     if (isOpenFlag) renderActivePanelNow();
   });
 
+  function setSearchBarShown(shown) {
+    searchBarEl.hidden = !shown;
+    searchToggleEl.setAttribute("aria-expanded", String(shown));
+    if (shown || !searchInputEl.value) return;
+    // 欄を閉じたら検索もやめる(結果だけが残ると、戻り方が分からない)。
+    searchInputEl.value = "";
+    triggerSearch(true);
+    if (isOpenFlag) renderActivePanelNow();
+  }
+  searchToggleEl.addEventListener("click", () => {
+    setSearchBarShown(searchBarEl.hidden);
+    if (!searchBarEl.hidden) searchInputEl.focus();
+  });
+  searchBarEl.addEventListener("keydown", (e) => {
+    if (e.key !== "Escape" || e.isComposing) return;
+    e.preventDefault();
+    setSearchBarShown(false);
+    searchToggleEl.focus();
+  });
+
   function currentSearchOptions() {
     return { caseSensitive: searchCaseEl.checked, wholeWord: searchWordEl.checked, regexp: searchRegexEl.checked };
   }
@@ -238,12 +268,12 @@ export function createSidebar(editor, ctx) {
 
   // フォルダ未読み込み時の空状態。文言だけでなく「フォルダを開く」ボタンを置き、
   // files/treeパネルからそのままフォルダ機能の入口へ辿れるようにする。
-  function renderFolderPrompt() {
+  function renderFolderPrompt(message = "フォルダが読み込まれていません") {
     bodyEl.innerHTML = "";
     const wrap = document.createElement("div");
     wrap.className = "sidebar-empty";
     const msg = document.createElement("div");
-    msg.textContent = "フォルダが読み込まれていません";
+    msg.textContent = message;
     wrap.appendChild(msg);
     const btn = document.createElement("button");
     btn.type = "button";
@@ -342,7 +372,30 @@ export function createSidebar(editor, ctx) {
 
   // アウトラインパネル本体。extractHeadings()は構文木の全走査のため、呼び出し元
   // (scheduleRefresh/renderActivePanelNow)側でタイミングを制御する。
+  // カーソルがある章の見出しを目立たせる。見出しの数だけを二分探索し、文書は読み直さない。
+  let outlineEntries = [];
+  let outlineCurrentEl = null;
+  function updateOutlineCurrent() {
+    if (!isOpenFlag || currentPanelName !== "outline") return;
+    const pos = editor.view.state.selection.main.head;
+    let lo = 0;
+    let hi = outlineEntries.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (outlineEntries[mid].from <= pos) lo = mid + 1;
+      else hi = mid;
+    }
+    const el = lo > 0 ? outlineEntries[lo - 1].el : null;
+    if (el === outlineCurrentEl && el?.classList.contains("current")) return;
+    outlineCurrentEl?.classList.remove("current");
+    outlineCurrentEl?.removeAttribute("aria-current");
+    el?.classList.add("current");
+    el?.setAttribute("aria-current", "location");
+    outlineCurrentEl = el;
+  }
+
   function renderOutline() {
+    outlineEntries = [];
     const headings = extractHeadings(editor.view.state);
     if (!headings.length) {
       renderEmpty("見出しがありません");
@@ -363,7 +416,9 @@ export function createSidebar(editor, ctx) {
         item.addEventListener("click", () => editor.jumpToHeading(heading));
         item.addEventListener("contextmenu", (e) => { e.preventDefault(); showContextMenu(ctx, e.clientX, e.clientY, buildOutlineMenu(heading)); });
         bodyEl.appendChild(item);
+        outlineEntries.push({ from: heading.from, el: item });
       }
+      updateOutlineCurrent();
       return;
     }
 
@@ -421,7 +476,9 @@ export function createSidebar(editor, ctx) {
       item.addEventListener("click", () => editor.jumpToHeading(heading));
       item.addEventListener("contextmenu", (e) => { e.preventDefault(); showContextMenu(ctx, e.clientX, e.clientY, buildOutlineMenu(heading)); });
       bodyEl.appendChild(item);
+      outlineEntries.push({ from: heading.from, el: item });
     }
+    updateOutlineCurrent();
   }
 
   // collapsibleOutline設定の反映(main.jsのapply-settingsから呼ばれる)。表示中のアウトラインが
@@ -591,6 +648,12 @@ export function createSidebar(editor, ctx) {
   // 検索結果を表示する(仕様書 S-04「パネル上端」の構成)。
   function renderActivePanelNow() {
     if (globalSearch.hasQuery()) {
+      // フォルダが無いと検索は結果が出ないまま終わるので、理由と入口を出す。
+      if (!folder) {
+        if (folderLoading) renderFolderLoading();
+        else renderFolderPrompt("検索するフォルダがありません");
+        return;
+      }
       globalSearch.render(bodyEl, (path, line) => ctx.actions.openFileByPath(path, line));
       return;
     }
@@ -712,6 +775,7 @@ export function createSidebar(editor, ctx) {
   // 文字列を選択中ならそれを初期値に入れて即検索」という一連の流れをまとめる。
   function openSearchFlow() {
     open(); // 現在選択中のタブは変えない(仕様書: タブの選択状態は保持する)
+    setSearchBarShown(true);
     const view = editor.view;
     const sel = view.state.sliceDoc(view.state.selection.main.from, view.state.selection.main.to);
     if (sel && !sel.includes("\n")) {
@@ -738,6 +802,7 @@ export function createSidebar(editor, ctx) {
     showPanel,
     currentPanel: () => currentPanelName,
     refresh: scheduleOutlineRefresh,
+    updateOutlineCurrent,
     setFolder,
     setFolderLoading,
     setCurrentPath,
