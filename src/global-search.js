@@ -27,7 +27,9 @@ function highlightLine(lineText, offset, len) {
   if (offset == null || len == null) return escapeHtml(text);
   const start = Math.max(0, Math.min(text.length, offset));
   const end = Math.max(start, Math.min(text.length, start + Math.max(0, len)));
-  const before = escapeHtml(text.slice(0, start));
+  // 結果の欄は狭く末尾が省略されるため、一致が行の後ろにあると見えなくなる(講評 F8)。
+  const LEAD = 12;
+  const before = (start > LEAD ? "…" : "") + escapeHtml(text.slice(Math.max(0, start - LEAD), start));
   const hit = start < end ? `<mark>${escapeHtml(text.slice(start, end))}</mark>` : "";
   const after = escapeHtml(text.slice(end));
   return before + hit + after;

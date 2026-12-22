@@ -261,7 +261,7 @@ function highlightCurrentMatch() {
   updateSearchCount();
 }
 function updateSearchCount() {
-  searchCountEl.textContent = searchMatches.length ? `${searchCurrentIndex + 1}/${searchMatches.length}` : "0/0";
+  searchCountEl.textContent = searchMatches.length ? `${searchCurrentIndex + 1}/${searchMatches.length}` : "見つかりません";
 }
 function goToMatch(direction) {
   if (!searchMatches.length) return;

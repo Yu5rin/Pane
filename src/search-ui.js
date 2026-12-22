@@ -69,7 +69,11 @@ export function createSearchUI(editor, container) {
     editor.setSearchQuery(currentOptions());
     updateCount();
   }
+  // 「すべて置換」の直後だけ、件数の代わりに結果を出す。本文の変化を受けた数え直しで
+  // すぐ消えないよう、検索欄を触るか移動するまで保持する(2026-12の全画面の講評 F21)。
+  let notice = "";
   function updateCount() {
+    if (notice) { els.count.textContent = notice; return; }
     const { count, index } = editor.getSearchMatchInfo();
     els.count.textContent = els.query.value ? (count === 0 ? "見つかりません" : index < 0 ? `${count}件` : `${index + 1} / ${count}`) : "";
   }
@@ -121,11 +125,11 @@ export function createSearchUI(editor, container) {
     }, DOC_CHANGE_DEBOUNCE_MS);
   });
 
-  els.query.addEventListener("input", applyQuery);
+  els.query.addEventListener("input", () => { notice = ""; applyQuery(); });
   els.replaceQuery.addEventListener("input", applyQuery);
-  els.caseBox.addEventListener("change", applyQuery);
-  els.wordBox.addEventListener("change", applyQuery);
-  els.regexBox.addEventListener("change", applyQuery);
+  els.caseBox.addEventListener("change", () => { notice = ""; applyQuery(); });
+  els.wordBox.addEventListener("change", () => { notice = ""; applyQuery(); });
+  els.regexBox.addEventListener("change", () => { notice = ""; applyQuery(); });
 
   // 不具合1: 「すべて置換」「置換」「次を検索」「前を検索」を押した直後、フォーカスが
   // ボタン(<button>)に残ったままだとCodeMirrorのundoキーマップにCtrl+Zが届かず、
@@ -135,10 +139,15 @@ export function createSearchUI(editor, container) {
   // ハンドラが呼ばれた時点で既にフォーカスは検索欄(input)を離れている。つまり
   // editor.focus()は「ボタン→本文」の付け替えであり、「検索欄→本文」を奪うケースは
   // 発生しない。
-  panel.querySelector("#search-next").addEventListener("click", () => { editor.findNext(); updateCount(); editor.focus(); });
-  panel.querySelector("#search-prev").addEventListener("click", () => { editor.findPrevious(); updateCount(); editor.focus(); });
-  panel.querySelector("#replace-one").addEventListener("click", () => { editor.replaceNext(); updateCount(); editor.focus(); });
-  panel.querySelector("#replace-all").addEventListener("click", () => { editor.replaceAllMatches(); updateCount(); editor.focus(); });
+  panel.querySelector("#search-next").addEventListener("click", () => { notice = ""; editor.findNext(); updateCount(); editor.focus(); });
+  panel.querySelector("#search-prev").addEventListener("click", () => { notice = ""; editor.findPrevious(); updateCount(); editor.focus(); });
+  panel.querySelector("#replace-one").addEventListener("click", () => { notice = ""; editor.replaceNext(); updateCount(); editor.focus(); });
+  panel.querySelector("#replace-all").addEventListener("click", () => {
+    const { count } = editor.getSearchMatchInfo();
+    notice = editor.replaceAllMatches() ? `${count}件を置換しました` : "";
+    updateCount();
+    editor.focus();
+  });
   panel.querySelector("#search-close").addEventListener("click", () => close());
   panel.querySelector("#search-toggle-replace").addEventListener("click", () => {
     els.replaceRow.hidden = !els.replaceRow.hidden;
@@ -156,6 +165,7 @@ export function createSearchUI(editor, container) {
   });
 
   function open(withReplace) {
+    notice = "";
     panel.hidden = false;
     els.replaceRow.hidden = !withReplace;
     syncSpace();
