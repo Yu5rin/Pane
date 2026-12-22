@@ -45,10 +45,18 @@ internal static class PaneDialog
     public static DialogResult Show(IWin32Window? owner, string? text, string caption, MessageBoxButtons buttons, MessageBoxIcon icon, bool defaultToCancel)
         => ShowCore(owner, text, caption, buttons, icon, defaultToCancel);
 
-    private static DialogResult ShowCore(IWin32Window? owner, string? text, string caption, MessageBoxButtons buttons, MessageBoxIcon icon, bool defaultToCancel)
+    /// <summary>
+    /// 押すと何が起きるかを、ボタンの名前で示す版。「はい/いいえ」は本文を読み直さないと
+    /// どちらを押すか決められないため。<paramref name="labels"/>は<paramref name="buttons"/>の並び順で、
+    /// 戻り値はこれまでと同じ(Yes・No・OK・Cancel)。
+    /// </summary>
+    public static DialogResult ShowLabeled(IWin32Window? owner, string text, MessageBoxButtons buttons, MessageBoxIcon icon, bool defaultToCancel, params string[] labels)
+        => ShowCore(owner, text, "Pane", buttons, icon, defaultToCancel, labels);
+
+    private static DialogResult ShowCore(IWin32Window? owner, string? text, string caption, MessageBoxButtons buttons, MessageBoxIcon icon, bool defaultToCancel, string[]? labels = null)
     {
         Form? ownerForm = owner as Form;
-        using var dialog = new PaneDialogForm(ownerForm, text, caption, buttons, icon, defaultToCancel);
+        using var dialog = new PaneDialogForm(ownerForm, text, caption, buttons, icon, defaultToCancel, labels);
         // ownerFormがまだハンドルを持たない(表示前)場合にShowDialog(owner)へ渡すと例外になるため、
         // その場合は画面中央にフォールバックする(PaneDialogForm.ComputeCenteredLocation参照)。
         return ownerForm is { IsHandleCreated: true }
@@ -79,7 +87,7 @@ internal static class PaneDialog
         private readonly MessageBoxIcon _icon;
         private readonly bool _isDark;
 
-        public PaneDialogForm(Form? owner, string? text, string caption, MessageBoxButtons buttons, MessageBoxIcon icon, bool defaultToCancel)
+        public PaneDialogForm(Form? owner, string? text, string caption, MessageBoxButtons buttons, MessageBoxIcon icon, bool defaultToCancel, string[]? labels)
         {
             text ??= ""; // 本物のMessageBoxもnullは空文字として扱う。
             _icon = icon;
@@ -148,6 +156,12 @@ internal static class PaneDialog
 
             // ---- ボタン ----
             (string Label, DialogResult Result)[] specs = ButtonSpecs(buttons);
+            if (labels is not null && labels.Length == specs.Length)
+            {
+                specs = specs.Select((spec, i) => (labels[i], spec.Result)).ToArray();
+            }
+            // 長い名前が欠けないよう、いちばん長いボタン名に幅をそろえる。
+            int buttonWidth = Math.Max(ButtonWidth, specs.Max(spec => TextRenderer.MeasureText(spec.Label, Font).Width + 24));
             var buttonControls = new List<Button>();
             foreach ((string label, DialogResult result) in specs)
             {
@@ -156,7 +170,7 @@ internal static class PaneDialog
                     Text = label,
                     DialogResult = result,
                     AutoSize = false,
-                    Size = new Size(ButtonWidth, ButtonHeight),
+                    Size = new Size(buttonWidth, ButtonHeight),
                     FlatStyle = FlatStyle.Flat,
                     BackColor = background,
                     ForeColor = foreground,
@@ -168,7 +182,7 @@ internal static class PaneDialog
             }
 
             int buttonsTop = contentBottom + GapBeforeButtons;
-            int totalButtonsWidth = buttonControls.Count * ButtonWidth + (buttonControls.Count - 1) * ButtonSpacing;
+            int totalButtonsWidth = buttonControls.Count * buttonWidth + (buttonControls.Count - 1) * ButtonSpacing;
             int contentWidth = textLeft + MessageMaxWidth + DialogPad;
             // 本文が短くボタン幅の合計のほうが大きい場合は、ボタン基準でクライアント幅を決める
             // (実際の本文幅はLabel.Widthのほうが正確だが、AutoSizeの折り返し結果はMaximumSize以下に

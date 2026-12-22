@@ -640,12 +640,29 @@ function applyEditorPaddingSetting(rootStyle, cssVar, rawValue) {
   rootStyle.setProperty(cssVar, `${Math.max(0, value)}px`);
 }
 
+// 保存できた手応えとして、「未保存」の場所に短く出す。
+let savedNoticeTimer = 0;
+function flashSaved() {
+  if (!statusDirty) return;
+  clearTimeout(savedNoticeTimer);
+  statusDirty.textContent = "保存しました";
+  statusDirty.hidden = false;
+  savedNoticeTimer = setTimeout(() => {
+    statusDirty.textContent = "未保存";
+    statusDirty.hidden = true;
+  }, 1500);
+}
+
 function setDirty(v) {
   isDirty = v;
   // 未保存であることはタイトルバー(C#側のUpdateTitle)とステータスバーの両方で示す。
   // タイトルバーはタスクバー上で幅が足りず削られることがあるため、常に見える
   // ステータスバー側にも出しておく。
-  if (statusDirty) statusDirty.hidden = !v;
+  if (statusDirty) {
+    clearTimeout(savedNoticeTimer);
+    statusDirty.textContent = "未保存";
+    statusDirty.hidden = !v;
+  }
   bridge?.postMessage({ type: "dirty", value: v });
   // タブ形式(仕様書 第2.10節 C-14): アクティブタブの●インジケータ・C#側への通知も同期する。
   if (displayMode === "tab") {
@@ -1390,6 +1407,7 @@ const editor = createEditor(host, {
   // 文字数・行列表示(仕様書 N-03、W-01)。doc変化・カーソル移動のどちらでも軽い集計だけ
   // 行う(重い単語数・段落数集計はW-02のポップアップを開いた時にだけ行う。性能要件)。
   onSelectionChange() {
+    sidebar?.updateOutlineCurrent();
     updateCount();
     updatePosition();
     // 外部リソースの自動読み込み既定OFF: docChanged/selectionSetのたび軽く再判定する
@@ -1910,12 +1928,12 @@ function buildEditorContextMenuTree(c, e) {
   if (mode !== "markdown") {
     const tree = [
       ...colorHead,
+      fromCommand("edit.undo"),
+      { ...fromCommand("edit.redo"), separatorAfter: true },
       { label: "切り取り", enabled: hasSelection, run: () => document.execCommand("cut") },
       { label: "コピー", enabled: hasSelection, run: () => document.execCommand("copy") },
       { label: "貼り付け", run: () => pasteRichFromContextMenu() },
       { label: "すべて選択", run: () => editor.applyAction("selectAll"), separatorAfter: true },
-      fromCommand("edit.undo"),
-      { ...fromCommand("edit.redo"), separatorAfter: true },
       fromCommand("edit.find"),
       { ...fromCommand("edit.replace"), separatorAfter: mode !== "code" },
     ];
@@ -1924,7 +1942,8 @@ function buildEditorContextMenuTree(c, e) {
   }
 
   // ---- Markdownモード(第2章) ----
-  const tree = [...colorHead];
+  // 元に戻す・やり直しは、編集メニューと同じく先頭に置く。
+  const tree = [...colorHead, fromCommand("edit.undo"), { ...fromCommand("edit.redo"), separatorAfter: true }];
 
   // 2.3〜2.9: 文脈固有セクション(該当する場合のみ)
   if (info.kind === "link") {
@@ -2033,8 +2052,6 @@ function buildEditorContextMenuTree(c, e) {
   }
 
   // 2.10: その他セクション(常時)
-  tree.push(fromCommand("edit.undo"));
-  tree.push({ ...fromCommand("edit.redo"), separatorAfter: true });
   tree.push({ label: "検索…", run: () => ctx.actions.openSearch() });
   if (hasSelection) tree.push({ label: "選択箇所を検索", run: () => ctx.actions.openSearch() });
 
@@ -2791,6 +2808,7 @@ async function handleHostMessage(msg) {
         setReadOnly(false);
         markSaved(); // ダーティ判定の基準を「いま保存した内容」に確定させる(名前を付けて保存も含む)
         setDirty(false);
+        flashSaved();
         updateStatusMeta();
         if (nextExt !== prevExt) {
           await editor.setFileMode(currentName, decideFileMode(currentPath, currentName));

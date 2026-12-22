@@ -723,12 +723,11 @@ internal sealed class MainForm : Form
     {
         if (!IsDirty) return true;
 
-        DialogResult choice = PaneDialog.Show(
+        DialogResult choice = PaneDialog.ShowLabeled(
             this,
             $"{DirtyTargetName()}に保存されていない変更があります。保存しますか?",
-            "Pane",
             MessageBoxButtons.YesNoCancel,
-            MessageBoxIcon.Warning);
+            MessageBoxIcon.Warning, false, "保存する", "保存しない", "キャンセル");
         Logger.Write($"ConfirmDiscardDirtyAsync: 選択={choice}");
 
         if (choice == DialogResult.Cancel) return false;
@@ -2097,13 +2096,11 @@ internal sealed class MainForm : Form
         // 元に戻せないことをここで伝えて、もう一度確かめる(RecycleBinLogic の説明を参照)。
         if (!RecycleBinLogic.HasRecycleBin(path, IsOnFixedDrive(path)))
         {
-            DialogResult choice = PaneDialog.Show(
+            DialogResult choice = PaneDialog.ShowLabeled(
                 this,
                 $"この場所にはごみ箱がありません。\n\"{Path.GetFileName(path)}\" は完全に削除され、元に戻せません。削除しますか?",
-                "Pane",
                 MessageBoxButtons.YesNo,
-                MessageBoxIcon.Warning,
-                defaultToCancel: true);
+                MessageBoxIcon.Warning, true, "完全に削除する", "キャンセル");
             if (choice != DialogResult.Yes) return;
         }
         if (!FolderService.DeleteToRecycleBin(path, out string? error))
@@ -2283,12 +2280,11 @@ internal sealed class MainForm : Form
 
         if (_isReadOnly && !saveAs)
         {
-            DialogResult choice = PaneDialog.Show(
+            DialogResult choice = PaneDialog.ShowLabeled(
                 this,
                 "このファイルは読み取り専用です。上書きできません。\n名前を付けて別のファイルとして保存しますか?",
-                "Pane",
                 MessageBoxButtons.YesNo,
-                MessageBoxIcon.Warning);
+                MessageBoxIcon.Warning, false, "別の名前で保存", "キャンセル");
             if (choice != DialogResult.Yes)
             {
                 CompleteSave(ok: false);
@@ -2364,13 +2360,11 @@ internal sealed class MainForm : Form
                 // (監視を張れない場所・置き換え型の保存など)、黙って上書きしない(2026-11 の総点検2)。
                 // 「再読み込みしない」をすでに選んでいれば、承知のうえなので尋ねない。
                 Logger.Write($"保存前の確認: 開いた後に外部で変更されている ({PrivacyLogFormatter.ShortenPath(targetPath)})");
-                DialogResult changedChoice = PaneDialog.Show(
+                DialogResult changedChoice = PaneDialog.ShowLabeled(
                     this,
                     ExternalFileStateLogic.BuildOverwriteChangedMessage(Path.GetFileName(targetPath)),
-                    "Pane",
                     MessageBoxButtons.YesNo,
-                    MessageBoxIcon.Warning,
-                    defaultToCancel: true);
+                    MessageBoxIcon.Warning, true, "上書きする", "キャンセル");
                 if (changedChoice != DialogResult.Yes)
                 {
                     CompleteSave(ok: false);
@@ -2485,13 +2479,11 @@ internal sealed class MainForm : Form
     private void ReopenWithEncoding(FileEncodingKind encoding)
     {
         if (_currentPath is null) return;
-        if (IsDirty && PaneDialog.Show(
+        if (IsDirty && PaneDialog.ShowLabeled(
                 this,
                 $"「{Path.GetFileName(_currentPath)}」の保存していない変更を破棄して、開き直しますか?",
-                "Pane",
                 MessageBoxButtons.YesNo,
-                MessageBoxIcon.Warning,
-                defaultToCancel: true) != DialogResult.Yes)
+                MessageBoxIcon.Warning, true, "破棄して開き直す", "キャンセル") != DialogResult.Yes)
         {
             return;
         }
@@ -3901,13 +3893,11 @@ internal sealed class MainForm : Form
         // 「はい」は現在の編集内容をディスクの内容で上書きする(未保存の変更があれば失われる)ため、
         // データが失われうる確認としてキャンセル相当側(「いいえ」)を既定にする
         // (src/dialog.jsのdanger:trueと揃えた方針。詳細はPaneDialog.ShowのdefaultToCancel引数を参照)。
-        DialogResult choice = PaneDialog.Show(
+        DialogResult choice = PaneDialog.ShowLabeled(
             this,
             $"「{Path.GetFileName(_currentPath)}」は他のアプリケーションによって変更されました。再読み込みしますか?{unsavedWarning}",
-            "Pane",
             MessageBoxButtons.YesNo,
-            MessageBoxIcon.Warning,
-            defaultToCancel: true);
+            MessageBoxIcon.Warning, true, "再読み込みする", "そのままにする");
 
         if (choice == DialogResult.Yes)
         {

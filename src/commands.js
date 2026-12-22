@@ -412,10 +412,9 @@ export const MENU_LAYOUT = {
     "view.devtools",
   ],
   Paragraph: [
-    "para.h1", "para.h2", "para.h3", "para.h4", "para.h5", "para.h6", "para.p", "para.headingUp", "para.headingDown", "---",
-    "edit.newParagraph", "edit.softBreak", "---",
-    "para.list", "para.olist", "para.taskList", "para.indent", "para.outdent", "---",
-    "para.quote", ["para.codeblock", "コードブロック"], ["para.mathBlock", "数式ブロック"], ["para.table", "表"], "para.hr", "---",
+    { label: "見出し", items: ["para.h1", "para.h2", "para.h3", "para.h4", "para.h5", "para.h6", "para.p", "---", "para.headingUp", "para.headingDown"] },
+    { label: "リスト", items: ["para.list", "para.olist", "para.taskList", "---", "para.indent", "para.outdent"] },
+    { label: "ブロック", items: ["para.quote", ["para.codeblock", "コードブロック"], ["para.mathBlock", "数式ブロック"], ["para.table", "表"], "para.hr"] }, "---",
     "edit.deleteTableRow", "---",
     "para.frontMatter",
   ],
@@ -1026,7 +1025,15 @@ export function initCommandPalette(root, commands, ctx) {
     // 実行できるものだけを並べる。run を持たない項目(「最近使ったファイル」のように、メニューでは
     // 下の階層を開くだけのもの)を並べると、選んだときに「cmd.run is not a function」で落ちて
     // パレットが閉じるだけになる(2026-11 の点検)。
-    const available = commands.filter((c) => typeof c.run === "function" && !c.contextOnly && !(c.grayed?.(ctx) ?? false) && (c.enabled ? c.enabled(ctx) : true));
+    // メニューと同じ順に並べる。今は使えない項目も消さず、薄く出して理由を添える
+    // (消すと「その操作が無い」のか「今は使えない」のか分からない)。
+    const menuOrder = [...MENU_ITEM_LABELS.keys()];
+    const orderOf = (c) => { const i = menuOrder.indexOf(c.id); return i < 0 ? menuOrder.length : i; };
+    const available = commands.filter((c) => typeof c.run === "function" && !c.contextOnly && !(c.hidden?.(ctx) ?? false))
+      .sort((a, b) => orderOf(a) - orderOf(b));
+    const isUsable = (c) => !(c.grayed?.(ctx) ?? false) && (c.enabled ? c.enabled(ctx) : true);
+    const DISABLED_REASONS = { "file.quickOpen": "フォルダを開くと使えます", "file.reopenClosed": "閉じたファイルがありません" };
+    const reasonOf = (c) => DISABLED_REASONS[c.id] ?? (c.id.startsWith("file.export") ? "エクスポート中です" : "今は使えません");
     overlay = document.createElement("div");
     overlay.className = "palette-overlay";
     // role="dialog" aria-modal="true"は設定画面(settings.js)・独自ダイアログ(dialog.js)と
@@ -1054,14 +1061,16 @@ export function initCommandPalette(root, commands, ctx) {
       }
       filtered.forEach((cmd, i) => {
         const li = document.createElement("li");
-        li.className = i === sel ? "sel" : "";
+        const usable = isUsable(cmd);
+        li.className = (i === sel ? "sel" : "") + (usable ? "" : " disabled");
+        if (!usable) li.setAttribute("aria-disabled", "true");
         li.id = `palette-option-${i}`;
         li.setAttribute("role", "option");
         li.setAttribute("aria-selected", String(i === sel));
         const menuLabel = cmd.menu ? (MENU_LABELS[cmd.menu] ?? cmd.menu) : "";
-        const keyText = shownShortcut(cmd.shortcut) || cmd.keyHint || "";
+        const keyText = usable ? shownShortcut(cmd.shortcut) || cmd.keyHint || "" : reasonOf(cmd);
         li.innerHTML = `<span>${menuLabel ? menuLabel + ": " : ""}${cmd.label}</span>` + (keyText ? `<span class="palette-shortcut">${keyText}</span>` : "");
-        li.addEventListener("mousedown", (e) => { e.preventDefault(); close(); cmd.run(); });
+        li.addEventListener("mousedown", (e) => { e.preventDefault(); if (!isUsable(cmd)) return; close(); cmd.run(); });
         list.appendChild(li);
       });
       // 入力欄にフォーカスを置いたまま矢印で選ぶので、選んでいる項目をここで知らせる。
@@ -1089,7 +1098,7 @@ export function initCommandPalette(root, commands, ctx) {
       if (e.key === "Escape") { close(); return; }
       if (e.key === "ArrowDown") { e.preventDefault(); sel = Math.min(filtered.length - 1, sel + 1); render(); return; }
       if (e.key === "ArrowUp") { e.preventDefault(); sel = Math.max(0, sel - 1); render(); return; }
-      if (e.key === "Enter") { e.preventDefault(); const cmd = filtered[sel]; if (cmd) { close(); cmd.run(); } return; }
+      if (e.key === "Enter") { e.preventDefault(); const cmd = filtered[sel]; if (cmd && isUsable(cmd)) { close(); cmd.run(); } return; }
       // 一覧(li)側はTabで移動できる要素を持たない(結果はクリック/Enterで選ぶ設計のため)。
       // フォーカス可能なのは検索欄(input)のみなので、trapTabKeyを通すと自身にとどまり続け、
       // 結果的に背後のメニューバーへ抜けなくなる(focus-trap.js)。

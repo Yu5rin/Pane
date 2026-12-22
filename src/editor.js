@@ -642,7 +642,7 @@ class ImageWidget extends WidgetType {
       // クリックでこの1件だけ同意へ追加する(「すべて読み込む」はステータスバー側の入口)。
       wrap.classList.add("cm-image-blocked");
       wrap.title = "クリックして読み込む(この文書ですべて読み込むにはステータスバーの「外部リソースを読み込む」)";
-      wrap.textContent = `外部画像を読み込んでいません: ${safeDecodeURIComponent(this.src)}`;
+      wrap.textContent = `外部画像を読み込んでいません(クリックで読み込む): ${safeDecodeURIComponent(this.src)}`;
       wrap.addEventListener("mousedown", (e) => {
         if (e.button !== 0) return;
         e.preventDefault();
@@ -1031,7 +1031,11 @@ const livePreview = ViewPlugin.fromClass(class {
           if (delim) {
             const dl = state.doc.lineAt(delim.from);
             const sepLive = cursorInside(view, dl.from, dl.to + 1);
-            if (!sepLive) marks.push({ from: dl.from, to: dl.to, deco: Decoration.replace({}) });
+            if (!sepLive) {
+              // 区切り行を隠すと空の行が帯のように残るので、高さも詰める。
+              marks.push({ from: dl.from, to: dl.from, deco: Decoration.line({ class: "cm-table-delim" }), line: true });
+              marks.push({ from: dl.from, to: dl.to, deco: Decoration.replace({}) });
+            }
             else marks.push({ from: dl.from, to: dl.to, deco: Decoration.mark({ class: "tok-table-sep" }) });
           }
           for (const row of t.getChildren("TableRow")) {
@@ -1144,6 +1148,8 @@ const livePreview = ViewPlugin.fromClass(class {
           // Decoration.replaceで非表示にしている範囲)を誤って二重装飾しないよう親で弾く。
           const parentName = node.node.parent?.name;
           if (parentName === "Link" || parentName === "Image" || parentName === "Autolink") return;
+          // 脚注の定義行「[^1]: 本文」は、構文上は本文がURL扱いになる。リンクの見た目にしない。
+          if (parentName === "LinkReference" && state.doc.sliceString(node.node.parent.from, node.node.parent.from + 2) === "[^") return;
           if (!toggles.autoLinks || inMathBlock(nf) || live) return;
           const href = autolinkHref(state.doc.sliceString(nf, nt));
           marks.push({ from: nf, to: nt, deco: Decoration.mark({ class: "tok-link", attributes: { "data-href": href } }) });

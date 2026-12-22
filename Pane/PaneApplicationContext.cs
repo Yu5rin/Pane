@@ -296,12 +296,12 @@ internal sealed class PaneApplicationContext : ApplicationContext
             // 「いいえ」は、未保存の内容を捨てる側。打ち始めていた手が Esc や N に当たっただけで消えて
             // いたので(2026-11 の総点検2)、Esc・×は「キャンセル」(今は開かずに残し、次の起動でまた尋ねる)
             // にし、捨てるのは「いいえ」をはっきり選んだときだけにする。
-            DialogResult choice = PaneDialog.Show(
+            DialogResult choice = PaneDialog.ShowLabeled(
+                null,
                 $"前回のPaneは正常に終了しませんでした。\n未保存の内容を復元しますか?\n\n{label}" +
-                "\n\n「いいえ」で内容を破棄します。「キャンセル」なら今は開かずに残し、次の起動でもう一度尋ねます。",
-                "Pane - 復元の確認",
+                "\n\n「破棄する」で内容を破棄します。「あとで」なら今は開かずに残し、次の起動でもう一度尋ねます。",
                 MessageBoxButtons.YesNoCancel,
-                MessageBoxIcon.Warning);
+                MessageBoxIcon.Warning, false, "復元する", "破棄する", "あとで");
             if (choice != DialogResult.Yes && choice != DialogResult.No)
             {
                 Logger.Write($"復元の確認: 見送り(次の起動でまた尋ねる): {(snapshot.OriginalPath is null ? "無題" : PrivacyLogFormatter.ShortenPath(snapshot.OriginalPath))}");
