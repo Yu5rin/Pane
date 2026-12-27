@@ -3,16 +3,21 @@ namespace Pane.Update;
 /// <summary>
 /// 導入先のファイルを新しい版に入れ替える。
 ///   1. 「入れ替え中」の目印を書く
-///   2. 一覧にあるものと上書きされるものを退避フォルダへ移す(利用者が足したファイルは触らない)
-///   3. 新しいファイルを写し、一覧を書き直す
-///   4. 目印と退避を消す
+///   2. 新しい Pane.exe を別名(Pane.exe.update-new)で写しておく
+///   3. 一覧にあるものと上書きされるものを退避フォルダへ移し、新しいファイルを写して一覧を書き直す
+///   4. 最後に Pane.exe を改名で差し替える。途中で電源が落ちても、起動できる Pane.exe が残る
+///   5. 目印と退避を消す。一覧に無かった利用者のファイルと重なったものは「.user-backup」を付けて残す
 /// 途中で失敗したら全部戻す。戻せなかったときは目印と退避を残し、直し方を知らせる。
+/// 電源断などで止まったときは、次の起動が <see cref="TryRecover"/> で戻す。
 /// 実行中の exe も改名(移動)はできるので、同じボリューム内の移動で退避する。
 /// </summary>
 internal static class FolderReplacer
 {
     public const string MarkerName = "update-in-progress.txt";
     public const string BackupFolderName = ".update-backup";
+    public const string StagedExeName = "Pane.exe.update-new";
+    public const string UserBackupSuffix = ".user-backup";
+    private const string ExeName = "Pane.exe";
     private const string CompletedMark = "completed";
 
     /// <summary>目印が残っていて、入れ替えが途中で止まっているか。</summary>
@@ -35,7 +40,44 @@ internal static class FolderReplacer
     {
         if (IsInterrupted(installDirectory)) return;
         TryDelete(Path.Combine(installDirectory, MarkerName));
+        TryDelete(Path.Combine(installDirectory, StagedExeName));
         TryDeleteDirectory(Path.Combine(installDirectory, BackupFolderName));
+    }
+
+    /// <summary>
+    /// 途中で止まった入れ替えを、退避から戻す。起動した直後(画面の部品を読み込む前)に、更新の錠を
+    /// 持って呼ぶこと。退避が無い(インストール用スクリプトが途中で止まった)ときは何もしない。
+    /// </summary>
+    /// <returns>直せたら true。</returns>
+    public static bool TryRecover(string installDirectory)
+    {
+        string backup = Path.Combine(installDirectory, BackupFolderName);
+        if (!IsInterrupted(installDirectory) || !Directory.Exists(backup)) return false;
+
+        string exe = Path.Combine(installDirectory, ExeName);
+        // Pane.exe の差し替えは最後なので、差し替わっていれば他はすべて写し終えている
+        bool swapped = File.Exists(Path.Combine(backup, ExeName)) && File.Exists(exe)
+            && !File.Exists(Path.Combine(installDirectory, StagedExeName));
+        try
+        {
+            if (!swapped)
+            {
+                foreach (string from in Directory.GetFiles(backup, "*", SearchOption.AllDirectories))
+                {
+                    string to = Path.Combine(installDirectory, Path.GetRelativePath(backup, from));
+                    Directory.CreateDirectory(Path.GetDirectoryName(to)!);
+                    ClearReadOnly(to);
+                    File.Move(from, to, overwrite: true);
+                }
+            }
+            File.WriteAllText(Path.Combine(installDirectory, MarkerName), CompletedMark);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+        CleanupLeftovers(installDirectory);
+        return true;
     }
 
     /// <summary>
@@ -54,29 +96,41 @@ internal static class FolderReplacer
 
         string marker = Path.Combine(installDirectory, MarkerName);
         string backup = Path.Combine(installDirectory, BackupFolderName);
+        string staged = Path.Combine(installDirectory, StagedExeName);
         // 目印が無い(か完了済みの)退避は、済んだ入れ替えの残り。残したまま進むと戻すときに混ざる
-        if (Directory.Exists(backup)) Directory.Delete(backup, recursive: true);
+        DeleteTree(backup);
         Directory.CreateDirectory(backup);
         File.WriteAllText(marker, $"updating\n{RecoveryInstructions(installDirectory)}\n");
 
         var moved = new List<string>();
         var created = new List<string>();
+        bool hasExe = incoming.Contains(ExeName, StringComparer.OrdinalIgnoreCase);
+        void MoveAway(string relative)
+        {
+            string from = Path.Combine(installDirectory, relative);
+            if (!File.Exists(from)) return;
+            string to = Path.Combine(backup, relative);
+            Directory.CreateDirectory(Path.GetDirectoryName(to)!);
+            File.Move(from, to);
+            moved.Add(relative);
+        }
         try
         {
-            var targets = installed.Concat(incoming).Append(PackageFiles.InstalledListName)
-                .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-            foreach (string relative in targets)
+            if (hasExe)
             {
-                string from = Path.Combine(installDirectory, relative);
-                if (!File.Exists(from)) continue;
-                string to = Path.Combine(backup, relative);
-                Directory.CreateDirectory(Path.GetDirectoryName(to)!);
-                File.Move(from, to);
-                moved.Add(relative);
+                TryDelete(staged);
+                created.Add(StagedExeName);
+                copy(Path.Combine(newRoot, ExeName), staged);
             }
+
+            var targets = installed.Concat(incoming).Append(PackageFiles.InstalledListName)
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .Where(r => !hasExe || !string.Equals(r, ExeName, StringComparison.OrdinalIgnoreCase)).ToList();
+            foreach (string relative in targets) MoveAway(relative);
 
             foreach (string relative in incoming)
             {
+                if (hasExe && string.Equals(relative, ExeName, StringComparison.OrdinalIgnoreCase)) continue;
                 string to = Path.Combine(installDirectory, relative);
                 Directory.CreateDirectory(Path.GetDirectoryName(to)!);
                 created.Add(relative); // 写している途中で失敗しても消せるよう、先に控える
@@ -84,6 +138,13 @@ internal static class FolderReplacer
             }
             created.Add(PackageFiles.InstalledListName);
             PackageFiles.WriteInstalledList(installDirectory, incoming);
+
+            if (hasExe)
+            {
+                MoveAway(ExeName);
+                created.Add(ExeName);
+                File.Move(staged, Path.Combine(installDirectory, ExeName));
+            }
         }
         catch (Exception ex)
         {
@@ -103,8 +164,35 @@ internal static class FolderReplacer
         try { File.WriteAllText(marker, CompletedMark); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
         TryDelete(marker);
+        KeepUserFiles(installDirectory, backup, moved, installed);
         TryDeleteDirectory(backup);
         PruneEmptyDirectories(installDirectory, installed);
+    }
+
+    /// <summary>一覧に無かった(利用者が置いた)のに新版と同じ名前だったファイルは、別の名前で残す。</summary>
+    private static void KeepUserFiles(string installDirectory, string backup, List<string> moved, List<string> installed)
+    {
+        var known = new HashSet<string>(installed, StringComparer.OrdinalIgnoreCase) { PackageFiles.InstalledListName, ExeName };
+        foreach (string relative in moved.Where(r => !known.Contains(r)))
+        {
+            string to = Path.Combine(installDirectory, relative + UserBackupSuffix);
+            for (int i = 2; File.Exists(to); i++) to = Path.Combine(installDirectory, $"{relative}{UserBackupSuffix}{i}");
+            try { File.Move(Path.Combine(backup, relative), to); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        }
+    }
+
+    private static void ClearReadOnly(string path)
+    {
+        if (File.Exists(path)) File.SetAttributes(path, File.GetAttributes(path) & ~FileAttributes.ReadOnly);
+    }
+
+    /// <summary>読み取り専用のファイルがあっても消す(残ると、次の入れ替えが毎回失敗する)。</summary>
+    private static void DeleteTree(string path)
+    {
+        if (!Directory.Exists(path)) return;
+        foreach (string file in Directory.GetFiles(path, "*", SearchOption.AllDirectories)) ClearReadOnly(file);
+        Directory.Delete(path, recursive: true);
     }
 
     /// <summary>戻せなかったファイルの相対パスを返す(空ならすべて戻った)。</summary>
@@ -152,7 +240,7 @@ internal static class FolderReplacer
 
     private static void TryDeleteDirectory(string path)
     {
-        try { if (Directory.Exists(path)) Directory.Delete(path, recursive: true); }
+        try { DeleteTree(path); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
     }
 }

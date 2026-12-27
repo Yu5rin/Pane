@@ -388,6 +388,72 @@ public sealed class UpdateTests : IDisposable
     [InlineData(".update-backup/x")]
     public void 一覧の危ない名前は受け付けない(string name) => Assert.False(PackageFiles.IsSafeRelativePath(name));
 
+    [Fact]
+    public void 一覧に無い利用者のファイルと重なっても残す()
+    {
+        (string install, string next) = MakeInstall();
+        Write(install, "dist/new-chunk.js", "利用者が置いた");
+        FolderReplacer.Replace(install, next);
+        Assert.Equal("new-chunk", File.ReadAllText(Path.Combine(install, "dist", "new-chunk.js")));
+        Assert.Equal("利用者が置いた", File.ReadAllText(Path.Combine(install, "dist", "new-chunk.js" + FolderReplacer.UserBackupSuffix)));
+    }
+
+    [Fact]
+    public void exeは最後に差し替えるので_写している間は旧版が残る()
+    {
+        (string install, string next) = MakeInstall();
+        FolderReplacer.Replace(install, next, (from, to) =>
+        {
+            Assert.Equal("old-exe", File.ReadAllText(Path.Combine(install, "Pane.exe")));
+            File.Copy(from, to);
+        });
+        Assert.False(File.Exists(Path.Combine(install, FolderReplacer.StagedExeName)));
+    }
+
+    [Fact]
+    public void 途中で止まった入れ替えは退避から戻す()
+    {
+        (string install, _) = MakeInstall();
+        Dictionary<string, string> before = Snapshot(install);
+        // dist を退避して新しい版を写している途中で電源が落ちた状態
+        Write(install, FolderReplacer.MarkerName, "updating");
+        Write(install, FolderReplacer.StagedExeName, "new-exe");
+        Write(install, FolderReplacer.BackupFolderName + "/dist/index.html", "old-html");
+        Write(install, "dist/index.html", "書きかけ");
+        Assert.True(FolderReplacer.TryRecover(install));
+        Assert.Equal(before, Snapshot(install));
+    }
+
+    [Fact]
+    public void exeを差し替えた後で止まっていれば戻さない()
+    {
+        (string install, _) = MakeInstall();
+        Write(install, FolderReplacer.MarkerName, "updating");
+        Write(install, FolderReplacer.BackupFolderName + "/Pane.exe", "退避した旧版");
+        Assert.True(FolderReplacer.TryRecover(install));
+        Assert.Equal("old-exe", File.ReadAllText(Path.Combine(install, "Pane.exe")));
+        Assert.False(FolderReplacer.IsInterrupted(install));
+    }
+
+    [Fact]
+    public void 退避が無ければ戻そうとしない()
+    {
+        (string install, _) = MakeInstall();
+        Write(install, FolderReplacer.MarkerName, "updating");
+        Assert.False(FolderReplacer.TryRecover(install));
+        Assert.True(FolderReplacer.IsInterrupted(install));
+    }
+
+    [Fact]
+    public void 読み取り専用の退避が残っていても次の入れ替えはできる()
+    {
+        (string install, string next) = MakeInstall();
+        Write(install, FolderReplacer.BackupFolderName + "/x", "残り");
+        File.SetAttributes(Path.Combine(install, FolderReplacer.BackupFolderName, "x"), FileAttributes.ReadOnly);
+        FolderReplacer.Replace(install, next);
+        Assert.False(Directory.Exists(Path.Combine(install, FolderReplacer.BackupFolderName)));
+    }
+
     // ---- 「今すぐ更新」の順序 ----
 
     private sealed class FakeSteps : IUpdateInstallSteps

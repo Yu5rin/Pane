@@ -235,13 +235,42 @@ internal sealed partial class PaneApplicationContext : IUpdateHost
         return null;
     }
 
+    /// <summary>
+    /// dist の修復からの入れ替え。画面の部品(dist)が欠けているので小窓は使えず、ウィンドウごと
+    /// 操作できなくしてから、未保存の変更を確かめ直す。ここでは自動保存を捨てない
+    /// (「保存しない」と尋ねていないため)。
+    /// </summary>
     async Task<string?> IUpdateHost.ApplyPreparedAsync(PreparedUpdate prepared)
     {
         _updating = true;
-        string? failure = await LaunchApplierAsync(prepared);
-        if (failure is null) ExitForUpdate();
-        else _updating = false;
-        return failure;
+        List<Form> forms = _windows.Cast<Form>().Append(_settingsWindow!).Append(_cssEditorWindow!)
+            .Where(f => f is { IsDisposed: false, Enabled: true }).ToList();
+        foreach (Form form in forms) form.Enabled = false;
+        bool exiting = false;
+        try
+        {
+            const string changed = "保存していない変更があります。保存してから、もう一度やり直してください。";
+            if (HasUnsavedDocuments()) return changed;
+            if (BusyReason() is { } busy) return busy;
+            if (await LaunchApplierAsync(prepared) is { } failure) return failure;
+            if (HasUnsavedDocuments())
+            {
+                // 引き受けた側は、終了を待ちきれずに入れ替えをやめる
+                SaveReopenAfterUpdateRecord(null);
+                return changed;
+            }
+            exiting = true;
+            ShutdownForUpdate();
+            return null;
+        }
+        finally
+        {
+            if (!exiting)
+            {
+                foreach (Form form in forms.Where(f => !f.IsDisposed)) form.Enabled = true;
+                _updating = false;
+            }
+        }
     }
 
     private async Task<string?> LaunchApplierAsync(PreparedUpdate prepared)

@@ -209,6 +209,9 @@ internal static class UpdateService
         Logger.Write($"更新: 適用する役を起動する({args.From} → {args.To})");
         using Process process = Process.Start(start) ?? throw new UpdateException("適用する役を起動できませんでした。");
 
+        // 新しい版のウィンドウが背面に開かないよう、前に出る権利を適用する役へ渡す
+        SingleInstance.TryAllowSetForegroundWindow(process.Id);
+
         // 合図を受けるまで終了しない(「しばらく生きているから大丈夫」とは判断しない)
         var stopwatch = Stopwatch.StartNew();
         while (!await Task.Run(() => ready.WaitOne(200)))
@@ -228,6 +231,24 @@ internal static class UpdateService
             }
         }
         return null;
+    }
+
+    /// <summary>途中で止まった入れ替えを、更新の錠を持って退避から戻す。</summary>
+    public static bool TryRecoverInterrupted()
+    {
+        try
+        {
+            using var mutex = new Mutex(false, SingleInstance.UpdateMutexName(InstallDirectory));
+            try { if (!mutex.WaitOne(0)) return false; }
+            catch (AbandonedMutexException) { }
+            try { return FolderReplacer.TryRecover(InstallDirectory); }
+            finally { mutex.ReleaseMutex(); }
+        }
+        catch (Exception ex)
+        {
+            Logger.WriteException("更新: 途中で止まった入れ替えを戻せない", ex);
+            return false;
+        }
     }
 
     /// <summary>前回の更新の作業フォルダ・退避を片付ける。起動時に裏で呼ぶ。</summary>

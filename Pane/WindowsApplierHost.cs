@@ -100,7 +100,13 @@ internal sealed class WindowsApplierHost : IUpdateApplierHost
         };
         foreach (string a in arguments) start.ArgumentList.Add(a);
         using Process? started = Process.Start(start);
+        // 旧版から受け取った「前に出る権利」を、起動した Pane へ渡す
+        if (started is not null) AllowSetForegroundWindow(started.Id);
     }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    [return: System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.Bool)]
+    private static extern bool AllowSetForegroundWindow(int processId);
 
     public void Notify(string message) =>
         MessageBox.Show(message, "Pane の更新", MessageBoxButtons.OK, MessageBoxIcon.Warning,

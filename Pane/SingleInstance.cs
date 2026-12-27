@@ -37,7 +37,7 @@ internal static class SingleInstance
     /// (このリポジトリの開発・CI環境はLinux)ではuser32.dll自体が無く呼び出し自体が
     /// 例外になり得るため、丸ごとtry-catchして呼び出し元へは伝播させない。
     /// </summary>
-    private static void TryAllowSetForegroundWindow(int pid)
+    internal static void TryAllowSetForegroundWindow(int pid)
     {
         try
         {

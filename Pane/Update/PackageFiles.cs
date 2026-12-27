@@ -59,6 +59,7 @@ internal static class PackageFiles
         if (parts.Any(p => p.Length == 0 || p.EndsWith('.') || p.EndsWith(' '))) return false;
         return !string.Equals(parts[0], DataFolderName, StringComparison.OrdinalIgnoreCase)
             && !string.Equals(parts[0], FolderReplacer.BackupFolderName, StringComparison.OrdinalIgnoreCase)
-            && !string.Equals(path, FolderReplacer.MarkerName, StringComparison.OrdinalIgnoreCase);
+            && !string.Equals(path, FolderReplacer.MarkerName, StringComparison.OrdinalIgnoreCase)
+            && !string.Equals(path, FolderReplacer.StagedExeName, StringComparison.OrdinalIgnoreCase);
     }
 }

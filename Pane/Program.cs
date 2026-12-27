@@ -107,8 +107,9 @@ internal static class Program
             if (!preload)
             {
                 string file = initialPath is null ? "" : $"\n\n開こうとしたもの: {Path.GetFileName(initialPath)}";
-                MessageBox.Show($"Pane は更新中のため、開きませんでした。終わると自動で起動します。{file}", "Pane",
-                    MessageBoxButtons.OK, MessageBoxIcon.Information);
+                // このプロセスは導入先の Pane.exe なので、残り続けると入れ替えが「まだ動いている」で
+                // 止まる。知らせは数秒で自分から閉じる
+                ShowBriefNotice($"Pane は更新中のため、開きませんでした。終わると自動で起動します。{file}");
             }
             Logger.Shutdown();
             return;
@@ -162,7 +163,9 @@ internal static class Program
         }
 
         // ---- ここから1つ目のプロセスだけの準備 ----
-        // 前回の入れ替えが途中で止まっていれば、直し方を知らせる(退避は消さずに残してある)。
+        // 前回の入れ替えが途中で止まっていれば、退避から戻す。戻せなければ直し方を知らせる(退避は残す)。
+        if (Pane.Update.FolderReplacer.IsInterrupted(UpdateService.InstallDirectory) && UpdateService.TryRecoverInterrupted())
+            Logger.Warn("途中で止まっていた更新の入れ替えを、元に戻した");
         if (!preload && Pane.Update.FolderReplacer.IsInterrupted(UpdateService.InstallDirectory))
         {
             Logger.Warn("更新の入れ替えが途中で止まっている(退避を残している)");
@@ -289,6 +292,22 @@ internal static class Program
     /// そこで、まだ誰も待っていない起動直後のうちにバックグラウンドで済ませておく。
     /// 失敗しても、必要になった時点で改めて計算されるだけで実害は無い。
     /// </summary>
+    /// <summary>数秒で自分から閉じる知らせ。</summary>
+    private static void ShowBriefNotice(string text)
+    {
+        using var form = new Form
+        {
+            Text = "Pane", FormBorderStyle = FormBorderStyle.FixedDialog, MinimizeBox = false, MaximizeBox = false,
+            StartPosition = FormStartPosition.CenterScreen, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            TopMost = true,
+        };
+        form.Controls.Add(new Label { Text = text, AutoSize = true, MaximumSize = new Size(420, 0), Padding = new Padding(20) });
+        using var timer = new System.Windows.Forms.Timer { Interval = 5000 };
+        timer.Tick += (_, _) => form.Close();
+        form.Shown += (_, _) => timer.Start();
+        form.ShowDialog();
+    }
+
     private static void WarmUpForSettingsWindow()
     {
         try

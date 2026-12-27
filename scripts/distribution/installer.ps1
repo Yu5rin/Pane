@@ -82,6 +82,8 @@ function Remove-UpdateLeftovers([string]$folder) {
     $backup = Join-Path $folder $BackupName
     if (Test-Path -LiteralPath $backup) { Remove-Item -LiteralPath $backup -Recurse -Force }
     if (Test-Path -LiteralPath $marker) { Remove-Item -LiteralPath $marker -Force }
+    $staged = Join-Path $folder "Pane.exe.update-new"
+    if (Test-Path -LiteralPath $staged) { Remove-Item -LiteralPath $staged -Force }
 }
 
 $Source = [System.IO.Path]::GetFullPath($PSScriptRoot).TrimEnd("\", "/")
@@ -131,6 +133,10 @@ if (-not $inPlace) {
     foreach ($name in $package) {
         $to = Join-Path $target $name
         New-Item -ItemType Directory -Force -Path (Split-Path $to -Parent) | Out-Null
+        # 一覧に無いのに同じ名前があれば、利用者が置いたもの。別の名前で残す
+        if ($null -ne $previous -and $previous -notcontains $name -and (Test-Path -LiteralPath $to -PathType Leaf)) {
+            Move-Item -LiteralPath $to -Destination "$to.user-backup" -Force
+        }
         Copy-Item -LiteralPath (Join-Path $Source $name) -Destination $to -Force
     }
 }
