@@ -436,6 +436,35 @@ public sealed class UpdateTests : IDisposable
     }
 
     [Fact]
+    public void 写しかけの新版は戻すときに消す()
+    {
+        (string install, _) = MakeInstall();
+        Dictionary<string, string> before = Snapshot(install);
+        Write(install, FolderReplacer.MarkerName, "updating");
+        Write(install, FolderReplacer.StagedExeName, "new-exe");
+        Write(install, FolderReplacer.BackupFolderName + "/.incoming", "dist/index.html\ndist/new-chunk.js");
+        File.Move(Path.Combine(install, "dist", "index.html"), Path.Combine(install, FolderReplacer.BackupFolderName, "index.tmp"));
+        Directory.CreateDirectory(Path.Combine(install, FolderReplacer.BackupFolderName, "dist"));
+        File.Move(Path.Combine(install, FolderReplacer.BackupFolderName, "index.tmp"),
+            Path.Combine(install, FolderReplacer.BackupFolderName, "dist", "index.html"));
+        Write(install, "dist/new-chunk.js", "写しかけ");
+        Assert.True(FolderReplacer.TryRecover(install));
+        Assert.Equal(before, Snapshot(install));
+    }
+
+    [Fact]
+    public void 差し替え後に止まっても利用者の同名ファイルは残す()
+    {
+        (string install, _) = MakeInstall();
+        Write(install, FolderReplacer.MarkerName, "updating");
+        Write(install, FolderReplacer.BackupFolderName + "/Pane.exe", "旧版");
+        Write(install, FolderReplacer.BackupFolderName + "/" + PackageFiles.InstalledListName, "Pane.exe\ndist/index.html");
+        Write(install, FolderReplacer.BackupFolderName + "/dist/new-chunk.js", "利用者が置いた");
+        Assert.True(FolderReplacer.TryRecover(install));
+        Assert.Equal("利用者が置いた", File.ReadAllText(Path.Combine(install, "dist", "new-chunk.js" + FolderReplacer.UserBackupSuffix)));
+    }
+
+    [Fact]
     public void 退避が無ければ戻そうとしない()
     {
         (string install, _) = MakeInstall();

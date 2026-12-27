@@ -5,7 +5,8 @@ namespace Pane.Update;
 ///   1. 「入れ替え中」の目印を書く
 ///   2. 新しい Pane.exe を別名(Pane.exe.update-new)で写しておく
 ///   3. 一覧にあるものと上書きされるものを退避フォルダへ移し、新しいファイルを写して一覧を書き直す
-///   4. 最後に Pane.exe を改名で差し替える。途中で電源が落ちても、起動できる Pane.exe が残る
+///   4. 最後に Pane.exe を退避へ写してから、上書きの改名1回で差し替える。どの時点で電源が落ちても、
+///      導入先には起動できる Pane.exe がある
 ///   5. 目印と退避を消す。一覧に無かった利用者のファイルと重なったものは「.user-backup」を付けて残す
 /// 途中で失敗したら全部戻す。戻せなかったときは目印と退避を残し、直し方を知らせる。
 /// 電源断などで止まったときは、次の起動が <see cref="TryRecover"/> で戻す。
@@ -18,6 +19,9 @@ internal static class FolderReplacer
     public const string StagedExeName = "Pane.exe.update-new";
     public const string UserBackupSuffix = ".user-backup";
     private const string ExeName = "Pane.exe";
+
+    /// <summary>退避フォルダに書く「これから写すファイル」。あれば退避は終わっていて、同じ名前は写した新版。</summary>
+    private const string IncomingListName = ".incoming";
     private const string CompletedMark = "completed";
 
     /// <summary>目印が残っていて、入れ替えが途中で止まっているか。</summary>
@@ -60,14 +64,33 @@ internal static class FolderReplacer
             && !File.Exists(Path.Combine(installDirectory, StagedExeName));
         try
         {
-            if (!swapped)
+            if (swapped)
             {
-                foreach (string from in Directory.GetFiles(backup, "*", SearchOption.AllDirectories))
+                // 入れ替えは済んでいる。利用者のファイルを残すところだけをやり直す
+                if (PackageFiles.ReadInstalledList(backup) is { } previous)
+                    KeepUserFiles(installDirectory, backup, BackupFiles(backup), previous);
+            }
+            else
+            {
+                string incomingList = Path.Combine(backup, IncomingListName);
+                if (File.Exists(incomingList))
                 {
-                    string to = Path.Combine(installDirectory, Path.GetRelativePath(backup, from));
+                    // 写しかけの新版を消す。残すと、次の更新で利用者のファイルと取り違える
+                    foreach (string relative in File.ReadAllLines(incomingList).Where(PackageFiles.IsSafeRelativePath))
+                    {
+                        string path = Path.Combine(installDirectory, relative);
+                        ClearReadOnly(path);
+                        if (File.Exists(path)) File.Delete(path);
+                    }
+                }
+                foreach (string relative in BackupFiles(backup))
+                {
+                    string to = Path.Combine(installDirectory, relative);
+                    // 差し替え前なので、残っている Pane.exe は旧版そのもの(いま動いているので上書きもできない)
+                    if (string.Equals(relative, ExeName, StringComparison.OrdinalIgnoreCase) && File.Exists(to)) continue;
                     Directory.CreateDirectory(Path.GetDirectoryName(to)!);
                     ClearReadOnly(to);
-                    File.Move(from, to, overwrite: true);
+                    File.Move(Path.Combine(backup, relative), to, overwrite: true);
                 }
             }
             File.WriteAllText(Path.Combine(installDirectory, MarkerName), CompletedMark);
@@ -127,6 +150,8 @@ internal static class FolderReplacer
                 .Distinct(StringComparer.OrdinalIgnoreCase)
                 .Where(r => !hasExe || !string.Equals(r, ExeName, StringComparison.OrdinalIgnoreCase)).ToList();
             foreach (string relative in targets) MoveAway(relative);
+            File.WriteAllLines(Path.Combine(backup, IncomingListName),
+                incoming.Where(r => !hasExe || !string.Equals(r, ExeName, StringComparison.OrdinalIgnoreCase)));
 
             foreach (string relative in incoming)
             {
@@ -141,9 +166,14 @@ internal static class FolderReplacer
 
             if (hasExe)
             {
-                MoveAway(ExeName);
-                created.Add(ExeName);
-                File.Move(staged, Path.Combine(installDirectory, ExeName));
+                // ここが最後の失敗しうる段。上書きの改名は1回で済むので、失敗すれば旧版の exe のまま
+                string exe = Path.Combine(installDirectory, ExeName);
+                if (File.Exists(exe))
+                {
+                    File.Copy(exe, Path.Combine(backup, ExeName), overwrite: true);
+                    ClearReadOnly(exe);
+                }
+                File.Move(staged, exe, overwrite: true);
             }
         }
         catch (Exception ex)
@@ -181,6 +211,12 @@ internal static class FolderReplacer
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
         }
     }
+
+    private static List<string> BackupFiles(string backup)
+        => Directory.GetFiles(backup, "*", SearchOption.AllDirectories)
+            .Select(f => Path.GetRelativePath(backup, f).Replace('\\', '/'))
+            .Where(f => f != IncomingListName)
+            .ToList();
 
     private static void ClearReadOnly(string path)
     {

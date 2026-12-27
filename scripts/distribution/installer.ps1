@@ -135,7 +135,9 @@ if (-not $inPlace) {
         New-Item -ItemType Directory -Force -Path (Split-Path $to -Parent) | Out-Null
         # 一覧に無いのに同じ名前があれば、利用者が置いたもの。別の名前で残す
         if ($null -ne $previous -and $previous -notcontains $name -and (Test-Path -LiteralPath $to -PathType Leaf)) {
-            Move-Item -LiteralPath $to -Destination "$to.user-backup" -Force
+            $keep = "$to.user-backup"
+            for ($i = 2; (Test-Path -LiteralPath $keep); $i++) { $keep = "$to.user-backup$i" }
+            Move-Item -LiteralPath $to -Destination $keep
         }
         Copy-Item -LiteralPath (Join-Path $Source $name) -Destination $to -Force
     }
