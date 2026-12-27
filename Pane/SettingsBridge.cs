@@ -30,6 +30,7 @@ internal static class SettingsBridge
     public static void PostSettingsSnapshot(Action<object> postToWeb)
     {
         AppSettings settings = SettingsService.Load();
+        UpdateConfig update = UpdateService.Config(settings);
         postToWeb(new
         {
             type = "settings",
@@ -175,9 +176,12 @@ internal static class SettingsBridge
             // ---- 詳細 ----
             enableDebug = settings.EnableDebug,
             verboseLogging = settings.VerboseLogging,
-            checkUpdateOnStartup = settings.CheckUpdateOnStartup,
-            autoUpdate = settings.AutoUpdate,
-            updateCheckUrl = settings.UpdateCheckUrl,
+            checkUpdateOnStartup = update.CheckOnStartup,
+            // 更新の欄(仕様書 第4.1a節)。管理者の設定があれば、その値を見せて変更できなくする
+            updateSource = update.SourceText,
+            updateManagedSource = update.ManagedSource,
+            updateManagedCheck = update.ManagedCheckOnStartup,
+            updateDisabledReason = update.DisabledReason ?? "",
             showHiddenFilesInTree = settings.ShowHiddenFilesInTree,
             fileTreePatterns = settings.FileTreePatterns,
             addToPath = settings.AddToPath,
@@ -266,162 +270,6 @@ internal static class SettingsBridge
     /// そのままToString()すると "1.0.0.0" と出てしまう。利用者に見せる表記は3桁が一般的なため、
     /// csprojの&lt;Version&gt;から作られるInformationalVersion("1.0.0")を優先して使う。
     /// </summary>
-    /// <summary>
-    /// { type: "check-update" } を受けて配布元へ問い合わせ、結果を設定画面へ返す
-    /// (仕様書 U-01)。利用者がボタンを押したときにだけ呼ばれる。
-    ///
-    /// 通信は待たせるとUIが固まるため非同期で行い、結果が出てから1回だけ返す。
-    /// 失敗しても例外は投げず、status="error" として理由を画面に出す。
-    /// </summary>
-    public static async Task HandleCheckUpdateRequestAsync(Action<object> postToWeb)
-    {
-        UpdateCheckResult result = await UpdateService.CheckAsync(SettingsService.Load());
-        // 「リリースページを開く」用に控えておく。URLをJS側から渡させると、そちらに
-        // 任意のURLを差し込まれた場合にそのまま既定のブラウザで開いてしまうため、
-        // 開けるのは「直前の確認でC#側が受け取ったURL」だけに限る(OpenReleasePage参照)。
-        _lastReleaseUrl = result.ReleaseUrl;
-        postToWeb(new
-        {
-            type = "update-check-result",
-            status = result.Status,
-            currentVersion = result.CurrentVersion,
-            latestVersion = result.LatestVersion,
-            message = result.Message,
-            releaseUrl = result.ReleaseUrl,
-            // ダウンロードできる配布物があるかどうか。UI側の「更新する」ボタンの出し分けに使う。
-            canApply = result.Status == "available" && !string.IsNullOrEmpty(result.DownloadUrl),
-            sizeBytes = result.SizeBytes,
-        });
-    }
-
-    /// <summary>
-    /// { type: "check-connection" } を受けて、配布物の置き場へ実際に接続してみる
-    /// (仕様書 U-08)。更新はしない。詳しい内訳はログに残し、画面には結果だけ返す。
-    /// </summary>
-    public static async Task HandleCheckConnectionRequestAsync(Action<object> postToWeb)
-    {
-        UpdateService.ConnectionCheckResult result =
-            await UpdateService.CheckConnectionAsync(SettingsService.Load());
-        postToWeb(new
-        {
-            type = "connection-check-result",
-            ok = result.Ok,
-            message = result.Message,
-            logFolderPath = Path.GetDirectoryName(Logger.FilePath) ?? "",
-        });
-    }
-
-    /// <summary>
-    /// { type: "apply-update" } を受けて、ダウンロード・検証・入れ替え・再起動を行う
-    /// (仕様書 U-03・U-04)。
-    ///
-    /// 入れ替えは元に戻せない操作を含むため、実行前に次を確かめる。
-    ///   ・インストール先へ書き込めるか(Program Files等では行えない)
-    ///   ・未保存の文書が無いか(再起動を伴うため)
-    /// どちらかを満たさない場合は何もせず、理由を画面へ返す。
-    /// </summary>
-    // 「更新する」連打対策(docs/調査記録/点検-機能と動作.md「余裕があれば直すもの」)。
-    // 通常はJS側(updatePhase="applying"でボタンを隠す)が抑止しているが、paneConfirm待ちの
-    // 間に別経路(キーボード操作等)でもう一度apply-updateが送られると、75MBのダウンロードと
-    // 入れ替えが二重に走ってしまう。結果自体は同じ新版になるため壊れはしないが、
-    // 無駄な通信・書き込みを避けるためC#側でも進行中の印で弾く。
-    // 印は起動時の dist 修復(DistRepairFlow)と共有するため UpdateService が持つ
-    // (UpdateService.TryBeginApply参照)。
-
-    public static async Task HandleApplyUpdateRequestAsync(
-        Action<object> postToWeb, Func<bool> hasUnsavedDocuments, Action<string> restartIntoNewVersion)
-    {
-        void Report(string stage, string message, int percent = -1)
-            => postToWeb(new { type = "update-progress", stage, message, percent });
-
-        if (!UpdateService.TryBeginApply())
-        {
-            Logger.Write("HandleApplyUpdateRequestAsync: 既に更新処理が進行中のため、この要求は無視する(連打対策)");
-            return;
-        }
-        try
-        {
-            if (hasUnsavedDocuments())
-            {
-                Report("error", "保存されていない変更があります。更新には再起動が必要なので、先に保存してください。");
-                return;
-            }
-            if (!UpdateService.CanWriteToInstallFolder(out string folder))
-            {
-                Report("error", $"Paneが置かれている場所({folder})へ書き込めないため、自動で入れ替えられません。" +
-                                "リリースページからダウンロードして手動で入れ替えてください。");
-                return;
-            }
-
-            Report("checking", "最新版を確認しています…");
-            UpdateCheckResult info = await UpdateService.CheckAsync(SettingsService.Load());
-            if (info.Status != "available" || string.IsNullOrEmpty(info.DownloadUrl))
-            {
-                Report("error", info.Status == "latest" ? "すでに最新版です。" : info.Message);
-                return;
-            }
-
-            Report("downloading", $"新しい版 {info.LatestVersion} をダウンロードしています…", 0);
-            var progress = new Progress<int>(p => Report("downloading", $"ダウンロード中… {p}%", p));
-            string zipPath = await UpdateService.DownloadAsync(info, progress, CancellationToken.None);
-
-            // ダウンロードの間(数十秒かかることがある)に書いた分を確かめ直す。最初の確認だけでは、
-            // その間の編集が、再起動のときに確認なしで捨てられていた(2026-11 の総点検2)。
-            // 入れ替えの前に止めるので、今の版のまま使い続けられる。
-            if (hasUnsavedDocuments())
-            {
-                Report("error", "ダウンロード中に変更されたため、更新を止めました。保存してから、もう一度「更新する」を押してください。");
-                return;
-            }
-
-            Report("applying", "入れ替えています…");
-            string newExe = UpdateService.ApplyUpdate(zipPath);
-
-            Report("restarting", "更新しました。Paneを再起動します。");
-            // 新しい版を起動して自分は終わる。開いていた資料は新しい側で開き直す
-            // (PaneApplicationContext.RestartIntoNewVersion。仕様書 U-04b)。
-            restartIntoNewVersion(newExe);
-        }
-        catch (Exception ex)
-        {
-            // 総点検 指摘16: ex.Messageを生のまま出すと、英語の.NET例外メッセージや
-            // パスがそのまま利用者に見えてしまう。詳細はLogger.WriteExceptionへ残す。
-            Logger.WriteException("更新の適用に失敗", ex);
-            Report("error", $"更新に失敗しました。{ExceptionMessages.Describe(ex)}");
-        }
-        finally
-        {
-            UpdateService.EndApply();
-        }
-    }
-
-    /// <summary>直前の「更新を確認」で配布元から受け取ったリリースページのURL(OpenReleasePage用)。</summary>
-    private static string _lastReleaseUrl = "";
-
-    /// <summary>
-    /// { type: "open-release-page" } を受けて、直前の確認で得たリリースページを既定のブラウザで開く。
-    ///
-    /// 開く対象はJS側から受け取らず、C#側が控えている値だけを使う。加えて、配布元の応答が
-    /// 差し替えられていた場合に備えてhttpsのURLに限る(http・file・カスタムスキームは開かない)。
-    /// </summary>
-    public static void OpenReleasePage()
-    {
-        try
-        {
-            if (!Uri.TryCreate(_lastReleaseUrl, UriKind.Absolute, out Uri? uri) || uri.Scheme != Uri.UriSchemeHttps)
-            {
-                Logger.Warn($"open-release-page: 開けるURLが無い(値=\"{_lastReleaseUrl}\")");
-                return;
-            }
-            using var proc = Process.Start(new ProcessStartInfo(uri.AbsoluteUri) { UseShellExecute = true });
-            Logger.Write($"open-release-page: リリースページを開いた: {uri.AbsoluteUri}");
-        }
-        catch (Exception ex)
-        {
-            Logger.WriteException("open-release-page失敗", ex);
-        }
-    }
-
     /// <summary>更新の確認(UpdateService)でも「いま動いているバージョン」として使うため internal。</summary>
     internal static string DetectAppVersion()
     {
@@ -705,10 +553,9 @@ internal static class SettingsBridge
             // 起動時の更新確認(U-06)。オンに切り替えた直後の起動から効く(この場では通信しない)。
             if (TryGetBool(s, "checkUpdateOnStartup", out bool checkUpdateOnStartup))
             {
-                settings.CheckUpdateOnStartup = checkUpdateOnStartup;
+                // 管理者の設定で決まっているときは、画面の値で利用者の設定を上書きしない
+                if (!UpdateService.Config(settings).ManagedCheckOnStartup) settings.CheckUpdateOnStartup = checkUpdateOnStartup;
             }
-            // 自動更新(U-10)。次に新しい版が見つかったときから効く(この場では通信しない)。
-            if (TryGetBool(s, "autoUpdate", out bool autoUpdate)) settings.AutoUpdate = autoUpdate;
             if (TryGetBool(s, "showHiddenFilesInTree", out bool showHiddenFilesInTree)) settings.ShowHiddenFilesInTree = showHiddenFilesInTree;
             List<string>? fileTreePatterns = TryGetStringList(s, "fileTreePatterns");
             if (fileTreePatterns is not null) settings.FileTreePatterns = fileTreePatterns;

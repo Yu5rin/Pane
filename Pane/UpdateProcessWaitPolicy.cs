@@ -5,7 +5,7 @@ namespace Pane;
 /// 終了を待つべきかどうかの判定。
 ///
 /// 【実機で起きたこと】
-/// <see cref="UpdateService.WaitForPreviousProcessExitAfterUpdate"/>は、退避ファイルが
+/// <see cref="LegacyUpdateCleanup.WaitForPreviousProcessExitAfterUpdate"/>は、退避ファイルが
 /// 残っている間(更新から<c>JustUpdatedWindow</c>=5分以内)、「同じフォルダで動いている
 /// 自分以外のPane.exe」を無条件に古いプロセスとみなして最大15秒待っていた。
 ///

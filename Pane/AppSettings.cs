@@ -887,38 +887,19 @@ internal sealed class AppSettings
     public bool VerboseLogging { get; set; }
 
     /// <summary>
-    /// 更新の確認先(仕様書 U-02)。設定「バージョン情報」の「更新を確認」を押したときだけ、
-    /// このURLへ問い合わせる。押さないかぎり通信は起こらない。
-    ///
-    /// コードに直書きせず設定に持たせているのは2つの理由から。
-    ///   ・どこへ通信するのかを利用者がいつでも確認できるようにするため
-    ///     (「外部通信は利用者が指示したときだけ」という方針を、目に見える形で担保する)
-    ///   ・配布場所を移したときに、設定を書き換えるだけで追随できるようにするため
-    ///
-    /// 空にすると更新の確認そのものを無効にできる。https以外は拒否する(UpdateService参照)。
+    /// v1.6.1 までの更新の確認先。読むのは <see cref="UpdateSource"/> への引き継ぎのときだけで、
+    /// 版を戻したときのために値は残す。
     /// </summary>
     public string UpdateCheckUrl { get; set; } = "https://api.github.com/repos/Yu5rin/pane/releases/latest";
 
     /// <summary>
-    /// 起動時に更新を確認するか(仕様書 U-06)。既定true。
-    ///
-    /// 有効なら起動のたびに確認する。新しい版が見つかったときも、勝手に入れ替えることは
-    /// せず画面に案内を出すだけで、実際に更新するかどうかは利用者が決める。
-    ///
-    /// この項目をオフにすると、起動時の通信は一切行われなくなる(設定「バージョン情報」の
-    /// 「更新を確認」を押したときだけ通信する状態に戻る)。
+    /// 更新の確認先(仕様書 第4.1a節)。空欄は GitHub のリリース。https の latest.json か、
+    /// 共有フォルダの完全なパス。null は「旧版の設定をまだ引き継いでいない」。
     /// </summary>
-    public bool CheckUpdateOnStartup { get; set; } = true;
+    public string? UpdateSource { get; set; }
 
-    /// <summary>
-    /// 新しい版を自動で入れるか(仕様書 U-10)。既定false。
-    ///
-    /// オンのときだけ、起動時の確認(<see cref="CheckUpdateOnStartup"/>)で新しい版が見つかったら
-    /// 裏でダウンロードと照合を済ませておき、本体のウィンドウをすべて閉じたときに入れ替える。
-    /// 作業中のウィンドウが閉じられることはない。起動時の確認がオフなら確認自体が行われないので働かない。
-    /// オフ(既定)のときは従来どおり、知らせるだけで、入れ替えは利用者が「更新する」を押したときだけ。
-    /// </summary>
-    public bool AutoUpdate { get; set; }
+    /// <summary>起動時に新しい版があるか確認する。見つかっても知らせるだけで、入れ替えはしない。</summary>
+    public bool CheckUpdateOnStartup { get; set; } = true;
 
     /// <summary>ファイルツリーに隠しファイルを表示するか。既定false。</summary>
     public bool ShowHiddenFilesInTree { get; set; }
@@ -944,22 +925,7 @@ internal sealed class AppSettings
     /// </summary>
     public string? LastFolderPath { get; set; }
 
-    /// <summary>
-    /// 更新があることを見つけたのに、まだ画面に出せていない版のタグ(U-06)。出せたら空に戻す。
-    ///
-    /// 起動時の確認は起動から数秒おいて走り、結果が返るまでにも待ちがある。その間に
-    /// ウィンドウを閉じられると、せっかく見つけた案内が誰にも届かないまま消えてしまう。
-    /// ここに控えておくと、次の起動では通信の完了を待たずに案内を出せる。
-    ///
-    /// 利用者が設定画面で触る項目ではない(画面に出したかどうかという内部の覚え書き)。
-    /// </summary>
-    public string? PendingUpdateNoticeTag { get; set; }
 
-    /// <summary>
-    /// <see cref="PendingUpdateNoticeTag"/> と一緒に見せる案内の文面。
-    /// 通信できないときでもそのまま出せるよう、文面ごと控えておく。
-    /// </summary>
-    public string? PendingUpdateNoticeMessage { get; set; }
 
     /// <summary>
     /// 更新で再起動したあとに開き直すファイルの一覧(仕様書 U-04b)。控えが無ければnull。
@@ -971,25 +937,12 @@ internal sealed class AppSettings
     public List<string>? ReopenAfterUpdatePaths { get; set; }
 
     /// <summary>
-    /// 自動の入れ替え(U-10)を済ませた版のタグ。次にウィンドウが使える状態になったときに
-    /// 「更新しました」と知らせ、消す。ウィンドウを閉じている間に入れ替わるため、知らせないと
-    /// 利用者は版が変わったことに気づけない。
+    /// v1.6.1 までの「自動の入れ替え」が残した、入れ替えた版のタグ。次にウィンドウが使える状態に
+    /// なったときに「更新しました」と知らせ、消す。今の版は書かない。
     ///
     /// 利用者が設定画面で触る項目ではない。
     /// </summary>
     public string? AutoUpdatedNoticeTag { get; set; }
 
-    /// <summary>
-    /// 配布元のAtomフィードを前回受け取ったときの目印(ETag)。次回はこれを添えて尋ね、
-    /// 変わっていなければ本文を受け取らずに済ませる(UpdateService参照)。
-    ///
-    /// 利用者が設定画面で触る項目ではない(通信を減らすための内部の覚え書き)。
-    /// </summary>
-    public string? UpdateFeedETag { get; set; }
 
-    /// <summary>
-    /// <see cref="UpdateFeedETag"/> を受け取ったときに、そのフィードから読み取った最新のタグ。
-    /// 「変わっていない」と返ってきたときは、この値をそのまま使う。
-    /// </summary>
-    public string? UpdateFeedLatestTag { get; set; }
 }

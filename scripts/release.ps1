@@ -188,18 +188,25 @@ $readme = @"
 Pane v$Version
 
 使い方
-  Pane.exe をダブルクリックしてください。インストールは不要です。
+  「インストール.cmd」を実行すると、入れる先を尋ねます(空欄ならこのフォルダ)。
+  実行しなくても Pane.exe をダブルクリックすれば使えますが、その場合は
+  アプリからの更新(自動の入れ替え)が使えません。
 
   Pane.exe と dist フォルダは必ず同じ場所に置いたままにしてください。
   dist フォルダを移動・削除すると起動しなくなります。
 
   好きな場所に置いて構いません（デスクトップ、USBメモリなど）。
 
-設定の保存先
-  %LOCALAPPDATA%\Pane\
+更新
+  起動時に配布元(GitHub)へ新しい版があるかを確かめます(設定で切れます)。
+  見つかっても知らせるだけで、勝手には入れ替えません。
 
-  設定と自動保存のデータはここに作られます。アンインストールは、
-  このフォルダと解凍したフォルダを削除するだけで完了します。
+設定の保存先
+  Pane.exe と同じ場所の data フォルダ
+  (書き込めない場所に置いた場合は %LOCALAPPDATA%\Pane\)
+
+アンインストール
+  「アンインストール.cmd」を実行してください。data フォルダは残ります。
 
 ファイルの関連付け
   .md ファイルを Pane で開くようにしたい場合は、設定画面から
@@ -217,6 +224,17 @@ $utf8WithBom = New-Object System.Text.UTF8Encoding($true)
     ($readme -replace "`r?`n", "`r`n"),
     $utf8WithBom)
 
+# インストール用のスクリプトと、同梱物の一覧。一覧は installer.ps1 が読み、
+# 「入れたファイルの一覧」の元になる(形式は Pane\Update\PackageFiles.cs)。
+Copy-Item (Join-Path $PSScriptRoot "distribution\*") -Destination $StageDir
+$stageRoot = (Get-Item $StageDir).FullName
+$packageFiles = @(Get-ChildItem $StageDir -Recurse -File |
+    ForEach-Object { $_.FullName.Substring($stageRoot.Length + 1).Replace("\", "/") }) + "package-files.txt"
+[System.IO.File]::WriteAllLines(
+    (Join-Path $StageDir "package-files.txt"),
+    [string[]]($packageFiles | Sort-Object -Unique),
+    (New-Object System.Text.UTF8Encoding($false)))
+
 # ---- Zip にする ----
 Write-Step "Zip を作成"
 
@@ -231,6 +249,15 @@ Write-Step "完了"
 $zipInfo = Get-Item $ZipPath
 $hash = (Get-FileHash $ZipPath -Algorithm SHA256).Hash
 
+# 更新が読む2つのファイル。名前と書式は Pane\Update\UpdateFeedLogic.cs と合わせる。
+#   <Zip名>.sha256 … sha256sum と同じ書式の1行
+#   latest.json    … https や共有フォルダを確認先にするときに、Zip と並べて置く
+$utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+$zipName = Split-Path $ZipPath -Leaf
+[System.IO.File]::WriteAllText("$ZipPath.sha256", "$($hash.ToLower())  $zipName`n", $utf8NoBom)
+$manifest = [ordered]@{ version = $Version; file = $zipName; sha256 = $hash.ToLower(); notes = "" } | ConvertTo-Json
+[System.IO.File]::WriteAllText((Join-Path $ReleaseDir "latest.json"), "$manifest`n", $utf8NoBom)
+
 Write-Host ""
 Write-Host "出力      : $ZipPath"
 Write-Host "サイズ    : $([math]::Round($zipInfo.Length / 1MB, 1)) MB"
@@ -238,4 +265,4 @@ Write-Host "SHA256    : $hash"
 Write-Host "ランタイム: $(if ($FrameworkDependent) { '非同梱（利用者に .NET 8 が必要）' } else { '同梱（導入不要）' })"
 Write-Host "事前コンパイル: $(if ($NoReadyToRun) { '無効' } else { '有効（ReadyToRun。Pane自身のコードとWebView2のラッパーだけ）' })"
 Write-Host ""
-Write-Host "GitHub Releases にこの Zip をアップロードし、リリース文へ上の SHA256 を載せてください。"
+Write-Host "GitHub Releases には Zip・.sha256・latest.json の3つを添付し、リリース文へ上の SHA256 を載せてください。"

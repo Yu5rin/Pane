@@ -13,6 +13,16 @@ internal static class Program
         // 計測の意味が変わらないように)。
         DateTime reachedMain = DateTime.Now;
 
+        // 更新の「適用する役」(展開した新版の exe。仕様書 第4.1a節)。data フォルダの決定・二重起動の
+        // 判定より前に分ける(一時フォルダに data を作らない・本体として振る舞わない)。
+        // 引数の形は配った版との約束(Update/UpdateApplierArgs)。
+        if (args.Length > 0 && args[0] == Pane.Update.UpdateApplierArgs.ApplyArg)
+        {
+            var applyArgs = Pane.Update.UpdateApplierArgs.Parse(args);
+            Environment.ExitCode = applyArgs is null ? 2 : WindowsApplierHost.Run(applyArgs);
+            return;
+        }
+
         // 設定・ログなどの置き場所を最初に決める(exeの隣の data。初回は以前の場所から引き継ぐ)。
         // ログの置き場所もこれで決まるので、ログを書くより前に行う(AppDataPaths参照)。
         AppDataPaths.Initialize();
@@ -48,6 +58,8 @@ internal static class Program
         bool stayResident = false;
         string? initialPath = null;
         int? afterUpdatePid = null;
+        // 更新のあとの起動(適用する役が付ける)。値は更新前の版。
+        string? updatedFrom = null;
         for (int i = 0; i < args.Length; i++)
         {
             string arg = args[i];
@@ -69,6 +81,10 @@ internal static class Program
                     i++;
                 }
             }
+            else if (arg == Pane.Update.UpdateApplierArgs.UpdatedFromArg)
+            {
+                if (i + 1 < args.Length) updatedFrom = args[++i];
+            }
             else if (initialPath is null)
             {
                 initialPath = arg;
@@ -84,19 +100,33 @@ internal static class Program
         // 自分自身のカレントディレクトリのままなので偶然正しく動いており、気づかれにくかった。
         initialPath = StartupPathResolver.ResolveToFullPath(initialPath);
 
+        // 入れ替えの最中に起動されたら、開かずに知らせて終わる(exe と dist を読み込むと入れ替えが失敗する)。
+        if (SingleInstance.IsUpdateRunning(UpdateService.InstallDirectory))
+        {
+            Logger.Write("更新の入れ替え中に起動されたため、開かずに終わる");
+            if (!preload)
+            {
+                string file = initialPath is null ? "" : $"\n\n開こうとしたもの: {Path.GetFileName(initialPath)}";
+                MessageBox.Show($"Pane は更新中のため、開きませんでした。終わると自動で起動します。{file}", "Pane",
+                    MessageBoxButtons.OK, MessageBoxIcon.Information);
+            }
+            Logger.Shutdown();
+            return;
+        }
+
         // 古い側が完全に終わるのを待つ。Mutexを取るより前・WebView2に触れるより前に
-        // 行う必要がある(理由はUpdateService.WaitForPreviousProcessExitの説明を参照)。
+        // 行う必要がある(理由はLegacyUpdateCleanup.WaitForPreviousProcessExitの説明を参照)。
         //
         // PIDが渡ってくるのは、更新を実行した側にその仕組みが入っている場合だけ。
         // 入っていない版(v1.0.5以前)から更新されたときは引数が空で届くため、
         // 退避ファイルの有無から自分で気づいて待つ経路も併せて用意してある。
         if (afterUpdatePid is int previousPid)
         {
-            UpdateService.WaitForPreviousProcessExit(previousPid);
+            LegacyUpdateCleanup.WaitForPreviousProcessExit(previousPid);
         }
         else
         {
-            UpdateService.WaitForPreviousProcessExitAfterUpdate();
+            LegacyUpdateCleanup.WaitForPreviousProcessExitAfterUpdate();
         }
 
         // 多重起動制御(仕様書 第8.1節): 名前付きMutexで既存プロセスの有無を判定する。
@@ -132,6 +162,13 @@ internal static class Program
         }
 
         // ---- ここから1つ目のプロセスだけの準備 ----
+        // 前回の入れ替えが途中で止まっていれば、直し方を知らせる(退避は消さずに残してある)。
+        if (!preload && Pane.Update.FolderReplacer.IsInterrupted(UpdateService.InstallDirectory))
+        {
+            Logger.Warn("更新の入れ替えが途中で止まっている(退避を残している)");
+            MessageBox.Show(Pane.Update.FolderReplacer.RecoveryInstructions(UpdateService.InstallDirectory), "Pane の更新",
+                MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
         // 自分の起動行を書く前に、前回の起動で警告・エラーが出ていなかったかを読み返す
         // (書いた後だと集計範囲が自分自身になってしまう。StartupLogReview参照)。
         StartupLogReview.ReviewPreviousRun();
@@ -176,7 +213,7 @@ internal static class Program
             t => Logger.WriteException("起動直後のWebView2環境の事前生成に失敗(ウィンドウを開くときに改めて試す)", t.Exception!),
             TaskContinuationOptions.OnlyOnFaulted);
 
-        // 前回の更新で退避した古いファイル(Pane.exe.pane-old / dist.pane-old)を片付ける。
+        // 前回の更新で退避した古いファイルと作業フォルダを片付ける。
         // 起動時間に影響させないためバックグラウンドで行う(dist.pane-oldの再帰削除は
         // 数十MB分になることがある)。失敗しても次回の起動でまた試す(UpdateService参照)。
         Task.Run(UpdateService.CleanupLeftovers);
@@ -219,7 +256,7 @@ internal static class Program
         // Main到達から、PaneApplicationContext を作り始めるまでの時間(ApplicationConfiguration.Initialize、
         // 同期コンテキスト、WebView2環境の事前生成の呼び出し、パイプの受け口など)。2026-12 の速度の点検。
         Logger.Write($"[計測] PaneApplicationContext を作る直前: Main到達から{(int)(DateTime.Now - reachedMain).TotalMilliseconds}ms");
-        context = new PaneApplicationContext(initialPath, preload, stayResident);
+        context = new PaneApplicationContext(initialPath, preload, stayResident, updatedFrom, launchedByUpdate: updatedFrom is not null || afterUpdatePid is not null);
         if (residentRequestedBeforeReady) context.RequestStayResident();
         foreach (string? path in requestedBeforeReady) context.OpenWindowFromPipeRequest(path);
         requestedBeforeReady.Clear();

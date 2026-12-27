@@ -92,11 +92,8 @@ internal sealed class MainForm : Form
     /// <summary>設定画面を開く依頼。2つ目の引数は開いた直後に表示するカテゴリ
     /// (nullなら前回のまま)。更新の案内(U-06)から「バージョン情報」を直接開くために使う。</summary>
     private readonly Action<MainForm, string?>? _requestOpenSettingsWindow;
-    /// <summary>更新の適用(U-04)の前提確認・後始末。実体はPaneApplicationContextが持つ
-    /// (未保存の有無・終了処理はアプリ全体の話で、1ウィンドウでは判断できないため)。</summary>
-    private readonly Func<bool>? _hasUnsavedDocuments;
-    /// <summary>新しい版を起動して自分を終える(開いていた資料は新しい側で開き直す。仕様書 U-04b)。</summary>
-    private readonly Action<string>? _restartIntoNewVersion;
+    /// <summary>更新の確認と適用の口(<see cref="PaneApplicationContext"/>)。</summary>
+    private readonly IUpdateHost? _updates;
     /// <summary>取扱説明書ウィンドウ(F1)を開く要求。<see cref="_requestOpenSettingsWindow"/>と
     /// 全く同じ流儀(<see cref="PaneApplicationContext.OpenHelpWindow"/>参照)。</summary>
     private readonly Action<MainForm>? _requestOpenHelpWindow;
@@ -325,8 +322,7 @@ internal sealed class MainForm : Form
         Action<MainForm>? requestOpenCssEditorWindow = null,
         DroppedFileContent? droppedFile = null,
         string? initialFolderPath = null,
-        Func<bool>? hasUnsavedDocuments = null,
-        Action<string>? restartIntoNewVersion = null,
+        IUpdateHost? updates = null,
         Guid? windowId = null)
     {
         // 不具合修正: 復元「はい」直後の空白(docs/調査記録/点検-機能と動作.md参照)を無くすため、
@@ -347,8 +343,7 @@ internal sealed class MainForm : Form
         _requestOpenSettingsWindow = requestOpenSettingsWindow;
         _requestOpenHelpWindow = requestOpenHelpWindow;
         _requestOpenCssEditorWindow = requestOpenCssEditorWindow;
-        _hasUnsavedDocuments = hasUnsavedDocuments;
-        _restartIntoNewVersion = restartIntoNewVersion;
+        _updates = updates;
         Logger.Write($"MainForm生成: initialPath={initialPath ?? "(なし)"}, recoverFrom={(recoverFrom is null ? "なし" : recoverFrom.OriginalPath ?? "無題")}, droppedFile={droppedFile?.Name ?? "なし"}");
         // カスタムCSSの参考サンプルを既定フォルダへ用意しておく(無ければ作るだけで、
         // 既にあれば何もしない。ThemeFolderService.EnsureSampleCss参照)。
@@ -639,7 +634,7 @@ internal sealed class MainForm : Form
     /// ときに1度だけ発火する。PaneApplicationContextが、仕様書 第8.4節の数値目標
     /// 「既存インスタンスへのファイル追加表示 300ms以内」「2枚目以降のウィンドウ追加メモリ
     /// 60MB以内」を実測するために購読する。あわせて、更新の案内(U-06)を「届く状態になって
-    /// から」送るためにも使う(PaneApplicationContext.TryShowPendingUpdateNotice参照)。
+    /// から」送るためにも使う(PaneApplicationContext.OnWindowReadyForUpdate参照)。
     ///
     /// 初期描画完了の通知(initial-render-ready)が届かずフォールバックで表示した場合も、
     /// 利用者から見れば「使える状態になった」ことに変わりはないため同じく発火する。
@@ -775,6 +770,13 @@ internal sealed class MainForm : Form
     private async void OnFormClosingAsync(object? sender, FormClosingEventArgs e)
     {
         if (_forceClose) return;
+        // 更新の準備中は閉じさせない(小窓は Alt+F4 や×で閉じられないようにする。仕様書 第4.1a節)。
+        // Windows のシャットダウンは止めない。
+        if (_updates?.IsUpdating == true && e.CloseReason != CloseReason.WindowsShutDown)
+        {
+            e.Cancel = true;
+            return;
+        }
         Logger.Write($"FormClosing: isDirty={_isDirty}");
         e.Cancel = true; // 非同期の確認・保存が終わるまでいったん保留する
         if (!await ConfirmDiscardDirtyAsync()) return;
@@ -943,7 +945,7 @@ internal sealed class MainForm : Form
         // アプリは落ちないが後ろの行は実行されない)。v1.2.2では確認をこの割り当ての後ろに
         // 置いていたため、まさに直すべき「distが丸ごと無い」ときに確認が出ず、空の画面のまま
         // だった。先に始めておけば、割り当てが失敗しても確認は出る。
-        DistRepairFlow.CheckOnce(this, distPath, _hasUnsavedDocuments ?? (() => IsDirty), _restartIntoNewVersion ?? (newExe => UpdateService.StartNewVersion(newExe, UpdateRestartLogic.BuildArguments(Environment.ProcessId, stayResident: false, openWindows: true))));
+        DistRepairFlow.CheckOnce(this, distPath, _updates);
 
         try
         {
@@ -1499,6 +1501,7 @@ internal sealed class MainForm : Form
         "text-response" => true,
         "all-tabs-text-response" => true,
         "is-document-empty-response" => true,
+        "edit-revision-response" => true,
         _ => false,
     };
 
@@ -1866,23 +1869,21 @@ internal sealed class MainForm : Form
             case "reset-settings":
                 SettingsBridge.HandleResetSettingsRequest(PostToWeb, BroadcastOrRefreshSelf);
                 break;
-            // 更新の確認と適用(仕様書 U-01・U-04)。設定画面をモーダルで開いている場合は
-            // この経路を通る(独立ウィンドウで開いている場合はSettingsWindow側)。
-            // どちらも待ち時間があるため非同期で走らせ、結果は update-check-result /
-            // update-progress として画面へ返す(ここでawaitするとUIが固まる)。
-            case "check-update":
-                _ = SettingsBridge.HandleCheckUpdateRequestAsync(PostToWeb);
+            // 更新の確認と適用(仕様書 第4.1a節)。帯のボタン・小窓・(モーダルで開いた)設定画面から届く。
+            case "update-check":
+            case "update-install":
+            case "update-open-page":
+            case "update-save-source":
+                if (TryGetString(root, "type", out string updateType))
+                    _updates?.HandleUpdateMessage(updateType, root, PostToWeb);
                 break;
-            case "apply-update":
-                _ = SettingsBridge.HandleApplyUpdateRequestAsync(
-                    PostToWeb,
-                    _hasUnsavedDocuments ?? (() => IsDirty),
-                    _restartIntoNewVersion ?? (newExe => UpdateService.StartNewVersion(newExe, UpdateRestartLogic.BuildArguments(Environment.ProcessId, stayResident: false, openWindows: true))));
-                break;
-            case "open-release-page":
-                // 開くURLはC#側が直前の確認で受け取った値だけを使う
-                // (SettingsBridge.OpenReleasePage参照)。
-                SettingsBridge.OpenReleasePage();
+            case "edit-revision-response":
+                if (root.TryGetProperty("requestId", out JsonElement requestProp) && requestProp.TryGetInt32(out int revisionRequest)
+                    && _editRevisionRequests.Remove(revisionRequest, out TaskCompletionSource<long>? revisionSource)
+                    && root.TryGetProperty("revision", out JsonElement revisionProp) && revisionProp.TryGetInt64(out long revision))
+                {
+                    revisionSource.TrySetResult(revision);
+                }
                 break;
             case "open-settings-window":
                 // 設定画面を独立ウィンドウとして開く(または既に開いていれば前面へ)。
@@ -4002,20 +4003,49 @@ internal sealed class MainForm : Form
         else PostCapabilities();
     }
 
-    /// <summary>
-    /// 起動時の更新確認(仕様書 U-06)で新しい版が見つかったことを画面へ知らせる。
-    /// 受け取ったJS側は画面上部の帯に案内を出すだけで、勝手に更新は始めない。
-    ///
-    /// <see cref="IsReadyToUse"/> がfalseの間に呼んでも、受け手がいないので消えるだけ
-    /// (<see cref="PostToWeb"/>参照)。呼ぶ側で確かめること。
-    /// </summary>
-    internal void PostUpdateAvailable(string latestVersion, string message)
-        => PostToWeb(new { type = "update-available", latestVersion, message });
+    /// <summary>更新の帯・小窓・通知を画面へ送る。<see cref="IsReadyToUse"/> がfalseの間は消える。</summary>
+    internal void PostUpdate(object message) => PostToWeb(message);
 
-    /// <summary>ウィンドウを閉じている間に自動で入れ替えたことを知らせる(仕様書 U-10)。
-    /// <see cref="PostUpdateAvailable"/>と同じく、使える状態のウィンドウにだけ送ること。</summary>
-    internal void PostUpdateApplied(string message)
-        => PostToWeb(new { type = "update-applied", message });
+    /// <summary>エクスポート中は更新を始めない(終了できない処理)。</summary>
+    internal bool IsExporting => _exportInProgress;
+
+    /// <summary>更新の前の保存の確認。「キャンセル」(または保存に失敗)なら false。</summary>
+    internal Task<bool> ConfirmDiscardForUpdateAsync() => ConfirmDiscardDirtyAsync();
+
+    private readonly Dictionary<int, TaskCompletionSource<long>> _editRevisionRequests = new();
+    private int _editRevisionRequestId;
+
+    /// <summary>
+    /// 画面側の「本文が変わった回数」を尋ねる。ダウンロードの前後で比べて、その間の編集を見つける。
+    /// 応答が無ければ例外(分からないまま入れ替えない)。
+    /// </summary>
+    internal async Task<long> QueryEditRevisionAsync()
+    {
+        int requestId = ++_editRevisionRequestId;
+        var source = new TaskCompletionSource<long>();
+        _editRevisionRequests[requestId] = source;
+        PostToWeb(new { type = "request-edit-revision", requestId });
+        try { return await source.Task.WaitAsync(TimeSpan.FromSeconds(10)); }
+        catch (TimeoutException ex)
+        {
+            throw new Pane.Update.UpdateException("画面の状態を確かめられないため、中止しました。", ex);
+        }
+        finally { _editRevisionRequests.Remove(requestId); }
+    }
+
+    /// <summary>
+    /// このウィンドウの自動保存を捨てる。更新で終了するときは FormClosed が走らないので、
+    /// 「保存しない」と答えた分が次の起動で「復元しますか」に出ないようにする。
+    /// </summary>
+    internal void DiscardAutoSaveSnapshots()
+    {
+        _autoSaveTimer.Stop();
+        AutoSaveService.DeleteSnapshot(WindowId);
+        foreach (TabInfo tab in _tabInfos)
+        {
+            if (Guid.TryParse(tab.Guid, out Guid tabId)) AutoSaveService.DeleteSnapshot(tabId);
+        }
+    }
 
     /// <summary>
     /// 設定のうちJS側(main.js / editor.js / sidebar.js等)で効かせる項目をまとめて伝える

@@ -1,3 +1,4 @@
+using Pane.Update;
 using System.Diagnostics;
 
 namespace Pane;
@@ -15,7 +16,7 @@ namespace Pane;
 /// 欠けを見つけても、まず尋ね、「はい」が押されてから初めて配布元へ問い合わせる。
 ///
 /// 判定と文面は <see cref="DistIntegrity"/>、取りに行ってよい版の判断は
-/// UpdateCheckLogic.IsOfferable に切り出してテストで固定してある。
+/// Update.UpdateClient の版の比較で、テストで固定してある。
 /// </summary>
 internal static class DistRepairFlow
 {
@@ -37,7 +38,7 @@ internal static class DistRepairFlow
     /// そのかわり中の例外は呼び出し元へ届かず、放っておくとアプリごと落ちうるので、
     /// 全体を try で囲って必ずここで受け止める(確かめられないこと自体で起動を止めない)。
     /// </remarks>
-    public static async void CheckOnce(Form owner, string distPath, Func<bool> hasUnsavedDocuments, Action<string> restartIntoNewVersion)
+    public static async void CheckOnce(Form owner, string distPath, IUpdateHost? updates)
     {
         if (_checkedThisProcess) return;
         _checkedThisProcess = true;
@@ -59,7 +60,7 @@ internal static class DistRepairFlow
             void Start()
             {
                 if (owner.IsDisposed) return;
-                owner.BeginInvoke(new MethodInvoker(() => _ = RunAsync(owner, missing, hasUnsavedDocuments, restartIntoNewVersion)));
+                owner.BeginInvoke(new MethodInvoker(() => _ = RunAsync(owner, missing, updates)));
             }
             if (owner.Visible)
             {
@@ -91,7 +92,7 @@ internal static class DistRepairFlow
             name => File.Exists(Path.Combine(distPath, name.Replace('/', Path.DirectorySeparatorChar))));
     }
 
-    private static async Task RunAsync(Form owner, IReadOnlyList<string> missing, Func<bool> hasUnsavedDocuments, Action<string> restartIntoNewVersion)
+    private static async Task RunAsync(Form owner, IReadOnlyList<string> missing, IUpdateHost? updates)
     {
         try
         {
@@ -105,14 +106,14 @@ internal static class DistRepairFlow
                 return;
             }
 
-            if (hasUnsavedDocuments())
+            if (updates is null || updates.HasUnsavedDocuments())
             {
                 ShowManualRepair(owner, "保存されていない変更があります。直すにはPaneの再起動が必要なので、先に保存してからPaneを起動し直してください。", "");
                 return;
             }
-            if (!UpdateService.CanWriteToInstallFolder(out string folder))
+            if (UpdateService.CannotInstallReason() is { } cannot)
             {
-                ShowManualRepair(owner, $"Paneが置かれている場所({folder})へ書き込めないため、自動では直せません。", "");
+                ShowManualRepair(owner, cannot, "");
                 return;
             }
             if (!UpdateService.TryBeginApply())
@@ -123,7 +124,7 @@ internal static class DistRepairFlow
 
             try
             {
-                await RepairAsync(owner, hasUnsavedDocuments, restartIntoNewVersion);
+                await RepairAsync(owner, updates!);
             }
             finally
             {
@@ -136,7 +137,7 @@ internal static class DistRepairFlow
         }
     }
 
-    private static async Task RepairAsync(Form owner, Func<bool> hasUnsavedDocuments, Action<string> restartIntoNewVersion)
+    private static async Task RepairAsync(Form owner, IUpdateHost updates)
     {
         using var progress = new RepairProgressForm(owner);
         progress.Show(owner);
@@ -144,33 +145,39 @@ internal static class DistRepairFlow
         try
         {
             progress.SetStatus("最新版を確認しています…");
-            UpdateCheckResult info = await UpdateService.CheckAsync(SettingsService.Load(), forRepair: true);
-            releaseUrl = info.ReleaseUrl;
-            if (string.IsNullOrEmpty(info.DownloadUrl))
+            AppSettings settings = SettingsService.Load();
+            releaseUrl = UpdateService.HomeUrl(settings) ?? "";
+            Pane.Update.UpdateCheck check = await UpdateService.CheckAsync(settings, forRepair: true);
+            if (check.Status != Pane.Update.UpdateCheckStatus.Available)
             {
                 progress.Close();
-                ShowManualRepair(owner, info.Message, releaseUrl);
+                string reason = check.Status == Pane.Update.UpdateCheckStatus.UpToDate
+                    ? "配布元にある版が、いまの版より古いため、取り直しません。" : check.Message;
+                ShowManualRepair(owner, reason, releaseUrl);
                 return;
             }
 
-            progress.SetStatus($"{info.LatestVersion} をダウンロードしています…", 0);
-            var downloadProgress = new Progress<int>(p => progress.SetStatus($"{info.LatestVersion} をダウンロードしています… {p}%", p));
-            string zipPath = await UpdateService.DownloadAsync(info, downloadProgress, CancellationToken.None);
+            string version = check.Release!.Version.ToString();
+            progress.SetStatus($"{version} をダウンロードしています…", 0);
+            var downloadProgress = new Progress<int>(p => progress.SetStatus($"{version} をダウンロードしています… {p}%", p));
+            PreparedUpdate prepared = await UpdateService.PrepareAsync(settings, check.Release, downloadProgress);
 
-            // ダウンロードの間の編集を確かめ直す(更新の適用と同じ。SettingsBridge.HandleApplyUpdateRequestAsync参照)
-            if (hasUnsavedDocuments())
+            // ダウンロードの間の編集を確かめ直す
+            if (updates.HasUnsavedDocuments())
             {
                 progress.Close();
+                UpdateService.Discard(prepared.WorkDirectory);
                 ShowManualRepair(owner, "ダウンロード中に変更されたため、止めました。保存してからPaneを起動し直してください。", releaseUrl);
                 return;
             }
 
-            progress.SetStatus("ファイルを置き直しています…");
-            string newExe = UpdateService.ApplyUpdate(zipPath);
-
-            progress.SetStatus("直しました。Paneを再起動します。", 100);
-            Logger.Write($"distの修復: 完了({info.LatestVersion})。再起動する");
-            restartIntoNewVersion(newExe);
+            progress.SetStatus("直しています。Paneを再起動します。", 100);
+            if (await updates.ApplyPreparedAsync(prepared) is { } failure)
+            {
+                progress.Close();
+                UpdateService.Discard(prepared.WorkDirectory);
+                ShowManualRepair(owner, failure, releaseUrl);
+            }
         }
         catch (Exception ex)
         {
@@ -193,13 +200,8 @@ internal static class DistRepairFlow
             false, "リリースページを開く", "閉じる");
         if (choice != DialogResult.Yes) return;
 
-        string url = releaseUrl;
-        if (string.IsNullOrEmpty(url))
-        {
-            string? atomUrl = UpdateCheckLogic.TryBuildAtomUrl(SettingsService.Load().UpdateCheckUrl?.Trim() ?? "");
-            url = atomUrl is null ? "" : UpdateCheckLogic.BuildLatestReleasePageUrl(atomUrl);
-        }
-        // 開くのはhttpsのURLだけ(SettingsBridge.OpenReleasePageと同じ用心)。
+        string url = string.IsNullOrEmpty(releaseUrl) ? UpdateService.HomeUrl(SettingsService.Load()) ?? "" : releaseUrl;
+        // 開くのはhttpsのURLだけ(確認先がフォルダのときは開かない)。
         if (!Uri.TryCreate(url, UriKind.Absolute, out Uri? uri) || uri.Scheme != Uri.UriSchemeHttps)
         {
             Logger.Warn($"distの修復: 開けるリリースページが無い(値=\"{url}\")");
