@@ -42,6 +42,8 @@ internal sealed class CssEditorWindow : Form
     private bool _webViewRevealed;
     /// <summary>画面側から届く「保存していない変更があるか」。閉じる前の確認に使う。</summary>
     private bool _dirty;
+    /// <summary>保存していない変更があるか(更新を始める前に確かめる)。</summary>
+    internal bool IsDirty => _dirty;
     /// <summary>画面側で「閉じてよい」と確かめたあとの Close。確認をもう一度出さないための印。</summary>
     private bool _closeConfirmed;
     /// <summary>開いたときに決めた保存先。保存のたびに決め直さない(開いている間に設定が

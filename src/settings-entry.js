@@ -11,6 +11,7 @@
 // してある(2026-12 の速度の点検。以前はここから静的に巻き込まれていた。.verify-speed-2026-12.mjs で固定)。
 import { createSettings } from "./settings.js";
 import { initKeyboardLayout } from "./keyboard-layout.js";
+import { installUpdateUI } from "./updates.js";
 import { buildCommands, initContextMenu, routeNativeMenuCommand, routeNativeMenuClosed } from "./commands.js";
 
 const bridge = window.chrome?.webview ?? null;
@@ -92,6 +93,7 @@ const ctx = {
 };
 
 const settingsUI = createSettings(ctx, { mode: "page" });
+installUpdateUI(bridge);
 
 // 入力欄用の最小コンテキストメニュー(docs/コンテキストメニュー仕様.md 第5節)。
 // このウィンドウにはCodeMirror本体が無いため、resolveTree自体は常にnull

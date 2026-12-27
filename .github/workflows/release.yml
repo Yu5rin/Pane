@@ -89,13 +89,22 @@ jobs:
           "sha256=$hash" >> $env:GITHUB_OUTPUT
           "size=$sizeMb" >> $env:GITHUB_OUTPUT
           Write-Host "$($zip.Name)  $sizeMb MB  SHA256=$hash"
+          # 更新が読む .sha256 と latest.json は release.ps1 が作る。欠けたり食い違ったりしたまま
+          # 下書きを作らない(これが無いと、更新は一度も届かない)。
+          $checksum = (Get-Content "$($zip.FullName).sha256" -Raw)
+          if ($checksum -cne "$hash  $($zip.Name)`n") { throw ".sha256 の中身が Zip と合いません: $checksum" }
+          $latest = Get-Content "release\latest.json" -Raw | ConvertFrom-Json
+          if ($latest.sha256 -cne $hash -or $latest.file -cne $zip.Name -or $latest.version -cne "${{ steps.version.outputs.version }}") {
+            throw "latest.json が Zip と合いません"
+          }
 
       # 下書きのまま作る。本文はここで用意した骨組みに、変更点を書き足して公開する。
       # 本文は「変更点」と「ダウンロード」だけにし、インストールや更新の方法は README に置く
       # (CLAUDE.md「リリース本文とREADMEの分担」)。以前はここに展開方法と「更新を確認」の説明を
       # 入れていたが、READMEと同じ説明が版の数だけ並ぶため外した。
-      # なお「更新を確認」が照合する SHA256 は本文ではなく、GitHub がファイルごとに持つ digest を
-      # 読んでいる(UpdateService.FindZipAsset)。本文の表は人が確かめるためのもの。
+      # 更新が照合する SHA256 は本文ではなく、添付する <Zip名>.sha256 を読む。本文の表は人が
+      # 確かめるためのもの。v1.6.1 までの版は GitHub がファイルごとに持つ digest を読むので、
+      # Zip の名前(Pane-v{版}-win-x64.zip)とタグの形(v{版})は変えない。
       - name: 下書きのリリースを作る
         shell: pwsh
         env:
@@ -117,6 +126,8 @@ jobs:
           $body | Out-File -FilePath release-notes.md -Encoding utf8
           gh release create "${{ steps.version.outputs.tag }}" `
             "${{ steps.hash.outputs.path }}" `
+            "${{ steps.hash.outputs.path }}.sha256" `
+            "release/latest.json" `
             --draft `
             --title "${{ steps.version.outputs.tag }}" `
             --notes-file release-notes.md

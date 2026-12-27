@@ -90,11 +90,9 @@ internal sealed class SettingsWindow : Form
     /// <summary>
     /// 更新の適用(仕様書 U-04)で使う2つの依頼。設定ウィンドウ自身はアプリ全体の状態を
     /// 知らないため、PaneApplicationContextから受け取る。
-    ///   hasUnsavedDocuments: どれか1つでも未保存の文書が開かれているか
-    ///   restartIntoNewVersion: 新しいPaneを起動して、自分自身を終了させる
+    ///   updates: 更新の確認と適用の口
     /// </summary>
-    private readonly Func<bool>? _hasUnsavedDocuments;
-    private readonly Action<string>? _restartIntoNewVersion;
+    private readonly IUpdateHost? _updates;
     /// <summary>カスタムCSSの作成補助を開く(仕様書 第2.10.1節 C-16)。実体は
     /// <see cref="PaneApplicationContext.OpenCssEditorWindow"/>。</summary>
     private readonly Action<Form>? _openCssEditor;
@@ -102,14 +100,12 @@ internal sealed class SettingsWindow : Form
     public SettingsWindow(
         Form? owner,
         Action broadcastSettingsChanged,
-        Func<bool>? hasUnsavedDocuments = null,
-        Action<string>? restartIntoNewVersion = null,
+        IUpdateHost? updates = null,
         Action<Form>? openCssEditor = null)
     {
         Logger.Write("SettingsWindow: 生成開始");
         _broadcastSettingsChanged = broadcastSettingsChanged;
-        _hasUnsavedDocuments = hasUnsavedDocuments;
-        _restartIntoNewVersion = restartIntoNewVersion;
+        _updates = updates;
         _openCssEditor = openCssEditor;
 
         Text = "Pane - 設定"; // ダイアログタイトルの区切り記法を統一(総点検)。他は"Pane - 復元の確認"(PaneApplicationContext.cs)
@@ -164,6 +160,8 @@ internal sealed class SettingsWindow : Form
     {
         if (_realCloseAllowed) return; // アプリ終了時: 本当に閉じる(FormClosedまで進める)
         e.Cancel = true;
+        // 更新の準備中は、進行の小窓を隠させない
+        if (_updates?.IsUpdating == true) return;
         Hide();
         Logger.Debug("SettingsWindow: 閉じる操作 -> 非表示化のみ(インスタンスは再利用のため破棄しない)");
     }
@@ -559,27 +557,13 @@ internal sealed class SettingsWindow : Form
                 // 外観 > カスタムCSS の「CSSを作る…」(仕様書 第2.10.1節 C-16)。
                 _openCssEditor?.Invoke(this);
                 break;
-            // 更新の確認と適用(仕様書 U-01・U-04)。利用者がボタンを押したときだけ通信する。
-            // どちらも待ち時間があるため非同期で走らせ、結果は update-check-result /
-            // update-progress として画面へ返す(ここでawaitするとUIが固まる)。
-            case "check-connection":
-                // 仕様書 U-08「通信を確かめる」。更新はせず、配布物の置き場へ接続してみるだけ。
-                _ = SettingsBridge.HandleCheckConnectionRequestAsync(PostToWeb);
-                break;
-
-            case "check-update":
-                _ = SettingsBridge.HandleCheckUpdateRequestAsync(PostToWeb);
-                break;
-            case "apply-update":
-                _ = SettingsBridge.HandleApplyUpdateRequestAsync(
-                    PostToWeb,
-                    _hasUnsavedDocuments ?? (() => false),
-                    _restartIntoNewVersion ?? (newExe => UpdateService.StartNewVersion(newExe, UpdateRestartLogic.BuildArguments(Environment.ProcessId, stayResident: false, openWindows: true))));
-                break;
-            // 「リリースページを開く」。開くURLはC#側が直前の確認で受け取った値だけを使う
-            // (SettingsBridge.OpenReleasePage参照)。
-            case "open-release-page":
-                SettingsBridge.OpenReleasePage();
+            // 更新の確認と適用(仕様書 第4.1a節)。待ち時間があるため中では await しない。
+            case "update-check":
+            case "update-install":
+            case "update-open-page":
+            case "update-save-source":
+                if (JsonMessageHelpers.TryGetString(root, "type", out string updateType))
+                    _updates?.HandleUpdateMessage(updateType, root, PostToWeb);
                 break;
             case "close-settings-window":
                 // JS側(settings.js、page表示モード)がキャンセル・保存完了・Escape等で
@@ -660,6 +644,9 @@ internal sealed class SettingsWindow : Form
     {
         PostToWeb(new { type = "custom-css-path-saved", path });
     }
+
+    /// <summary>更新の小窓・通知を画面へ送る。</summary>
+    internal void PostUpdate(object message) => PostToWeb(message);
 
     private void PostToWeb(object message)
     {

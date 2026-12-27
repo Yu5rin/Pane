@@ -18,6 +18,7 @@ import { setReadingSpeedWpm } from "./text-stats.js";
 import { setOutlineMaxLevel } from "./markdown-extras.js";
 import { paneConfirm, paneAlert, paneInput } from "./dialog.js";
 import { initKeyboardLayout } from "./keyboard-layout.js";
+import { installUpdateUI } from "./updates.js";
 import { applyTooltip, applyTooltipsIn, setCurrentLevel as setSharedTooltipLevel, TOOLTIP_LEVELS, DEFAULT_TOOLTIP_DETAIL } from "./tooltips.js";
 
 const host = document.getElementById("cm-host");
@@ -53,6 +54,10 @@ const adBannerClose = document.getElementById("ad-banner-close");
 const LANGUAGE_LABELS = Object.fromEntries(FILE_TYPES.map((t) => [t.id, t.label]));
 
 const bridge = window.chrome?.webview ?? null;
+
+// 本文が変わった回数。更新のダウンロードの前後で比べる(src/updates.js)。
+let editRevision = 0;
+installUpdateUI(bridge, { getEditRevision: () => editRevision });
 
 // ブラウザ既定の右クリックメニューを一切出さない(docs/コンテキストメニュー仕様.md 大原則1)。
 // WebView2側でもAreDefaultContextMenusEnabled=falseを設定しているが(Pane/MainForm.cs)、
@@ -1063,11 +1068,6 @@ function updateStatusMode() {
 // 浮かべるだけの非侵襲的な表示にする。「切り替えた」通知は8秒程度で自動的に消えるが、
 // 「提案」は(取りこぼさないよう)ユーザーが閉じる/選ぶまで残す。----
 let adBannerHideTimer = null;
-// 利用者が閉じるまで残すお知らせ(更新のお知らせ)。帯は1枚しか無いので、その表示中に
-// 自動判定の通知などが来ると置き換わって消え、次の起動まで「更新する」が押せなくなっていた
-// (2026-11 の総点検2)。ほかの通知が消えたら、これを出し直す。
-let adBannerSticky = null; // { text, opts }
-let adBannerShowingSticky = false;
 function clearAdBanner() {
   if (adBannerHideTimer) { clearTimeout(adBannerHideTimer); adBannerHideTimer = null; }
   adBanner.hidden = true;
@@ -1076,14 +1076,10 @@ function clearAdBanner() {
 }
 function hideAdBanner() {
   clearAdBanner();
-  if (adBannerShowingSticky) { adBannerSticky = null; adBannerShowingSticky = false; return; }
-  if (adBannerSticky) showAdBanner(adBannerSticky.text, adBannerSticky.opts);
 }
 function showAdBanner(text, opts = {}) {
-  const { actionLabel, onAction, autoHideMs, sticky } = opts;
+  const { actionLabel, onAction, autoHideMs } = opts;
   clearAdBanner();
-  if (sticky) adBannerSticky = { text, opts };
-  adBannerShowingSticky = !!sticky;
   adBannerText.textContent = text;
   if (actionLabel) {
     adBannerAction.hidden = false;
@@ -1094,47 +1090,6 @@ function showAdBanner(text, opts = {}) {
   if (autoHideMs) adBannerHideTimer = setTimeout(hideAdBanner, autoHideMs);
 }
 adBannerClose.addEventListener("click", hideAdBanner);
-
-// ---- 更新のお知らせの「更新する」(仕様書 U-06) ----
-// 以前は、お知らせの「更新する」を押すと設定画面の「バージョン情報」が開くだけで、そこでもう一度
-// 「更新を確認」→「更新する」を押す必要があった(2026-11-15、利用者の指摘)。「更新する」と
-// 書いたボタンで更新が始まらないのは、名前と動きが食い違っている。
-// ここから直接、設定画面と同じ確認(再起動すること・保存していない文書があると更新できないこと)を
-// 出し、同じ要求(apply-update)を送る。ダウンロードと入れ替えはC#側の同じ処理が行い、
-// 進み具合はこの帯に出す。保存していない文書があるとき・書き込めない場所のときは、C#側が
-// 断って理由を返すので、それも帯に出す。
-let updateFromBannerInProgress = false;
-async function applyUpdateFromBanner(latestVersion) {
-  if (!bridge || updateFromBannerInProgress) return;
-  const version = latestVersion || "新しい版";
-  const ok = await paneConfirm({
-    title: "更新しますか?",
-    message: `${version} をダウンロードして入れ替えます。入れ替えのあとPaneは再起動し、開いていた文書を開き直します。` +
-      "保存していない文書があると更新できないので、先に保存してください。",
-    okLabel: "更新する",
-  });
-  if (!ok) {
-    // やめたときは、お知らせを出し直す(押したら消えて、二度と押せなくなるのを避ける)。
-    showAdBanner(`新しい版 ${version} があります`, { sticky: true, actionLabel: "更新する", onAction: () => applyUpdateFromBanner(latestVersion) });
-    return;
-  }
-  updateFromBannerInProgress = true;
-  showAdBanner("更新の準備をしています…");
-  bridge.postMessage({ type: "apply-update" });
-}
-function showUpdateProgress(msg) {
-  if (!updateFromBannerInProgress) return;
-  if (msg.stage === "error") {
-    updateFromBannerInProgress = false;
-    // 失敗の理由を出し、設定画面からやり直せるようにする(手動での入れ替えの案内もそこにある)。
-    showAdBanner(msg.message || "更新できませんでした。", {
-      actionLabel: "設定で確認",
-      onAction: () => bridge?.postMessage({ type: "open-settings-window", category: "versionInfo" }),
-    });
-    return;
-  }
-  showAdBanner(msg.message || "更新しています…");
-}
 
 // ---- 内容からの編集モード自動判定(仕様書 第1章の拡張)の適用ロジック ----
 // 実際にモード/言語を切り替える(自動切り替え・提案の「切り替える」どちらからも呼ばれる)。
@@ -1383,6 +1338,7 @@ const editor = createEditor(host, {
   // 裏の解析が進んだら、アウトラインを描き直す(sidebar.js側でまとめて1回にする)。
   onTreeGrew() { sidebar.refresh(); },
   onChange() {
+    editRevision++; // 更新のダウンロード中に本文が変わったかを見るため(src/updates.js)
     // 実機不具合の修正: 以前はここで無条件にsetDirty(true)していたため、入力してから
     // Ctrl+Z等で元の内容にぴったり戻しても「未保存」表示が残ったままだった。
     // 内容が保存/読み込み時の基準と一致しているかどうかで判定し直す(computeIsDirty参照)。
@@ -3193,25 +3149,6 @@ async function handleHostMessage(msg) {
     case "fonts-ready":
       // 設定画面のフォント一覧(本体側の先読みの応答)。詳細は settings.js の handleEnvironmentLoaded
       settingsUI?.handleEnvironmentLoaded?.(msg);
-      break;
-    case "update-available":
-      // 起動時の更新確認(仕様書 U-06)で新しい版が見つかった。自動では入れ替えず、
-      // 利用者が「更新する」を押したときにだけ始める。
-      // 自動では消さない(autoHideMsを渡さない)。見逃すと次に気づくのは次の起動になるため。
-      showAdBanner(msg.message || `新しい版 ${msg.latestVersion || ""} があります`, {
-        sticky: true,
-        actionLabel: "更新する",
-        onAction: () => applyUpdateFromBanner(msg.latestVersion),
-      });
-      break;
-    case "update-progress":
-      // 帯の「更新する」から始めた更新の進み具合(設定画面から始めたときは、設定画面の側へ届く)。
-      showUpdateProgress(msg);
-      break;
-    case "update-applied":
-      // ウィンドウを閉じている間に、設定「新しい版を自動で入れる」(仕様書 U-10)で入れ替わった。
-      // 版が変わったことに気づけるよう知らせる。知らせるだけなので、しばらくしたら消す。
-      showAdBanner(msg.message || "Pane を更新しました。", { autoHideMs: 10000 });
       break;
     case "window-state":
       // 全画面表示(V-08)・常に手前に表示(V-12)の実際の状態はC#側(WinForms)が持ち、

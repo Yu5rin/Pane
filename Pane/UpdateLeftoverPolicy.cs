@@ -5,11 +5,11 @@ namespace Pane;
 /// 次回起動時に消してよいかどうかの判定。
 ///
 /// 【なぜ必要か】
-/// 更新の入れ替え(<see cref="UpdateService.ApplyUpdate"/>)は、実行中のexeを退避してから
+/// 更新の入れ替え(旧版の更新処理)は、実行中のexeを退避してから
 /// 新しいexeとdistを順にコピーする(exe→distの順)。distは多数のファイルをコピーするため、
 /// この途中で電源断・強制終了が起きると、exeは新版で完全なのにdistだけが欠けた状態になる。
 ///
-/// 従来の<see cref="UpdateService.CleanupLeftovers"/>は、退避ファイルが在ればそれだけを見て
+/// 従来の<see cref="LegacyUpdateCleanup.CleanupLeftovers"/>は、退避ファイルが在ればそれだけを見て
 /// 無条件に削除していた。これだと上のように入れ替えが完了しないまま終わった直後の初回起動で、
 /// 「欠けたdistを直す唯一の材料(dist.pane-old)」まで消えてしまい、二度と復旧できなくなる
 /// (docs/調査記録/点検-機能と動作.md「余裕があれば直すもの」参照)。
@@ -25,7 +25,7 @@ internal static class UpdateLeftoverPolicy
 {
     /// <summary>
     /// 入れ替えが最後まで完了したことを示す目印ファイルの名前。インストール先フォルダ直下に
-    /// <see cref="UpdateService.ApplyUpdate"/>が書き、<see cref="UpdateService.CleanupLeftovers"/>が
+    /// 旧版の更新処理が書き、<see cref="LegacyUpdateCleanup.CleanupLeftovers"/>が
     /// 読んで消す。中身は無くてよい(存在自体が完了の証)。
     /// </summary>
     internal const string CompletionMarkerFileName = "pane-update.ok";

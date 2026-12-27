@@ -254,7 +254,6 @@ const FIELD_DEFS = {
   enableDebug: { kind: "bool", def: false },
   verboseLogging: { kind: "bool", def: false },
   checkUpdateOnStartup: { kind: "bool", def: true },
-  autoUpdate: { kind: "bool", def: false },
   showHiddenFilesInTree: { kind: "bool", def: false },
   addToPath: { kind: "bool", def: false },
 };
@@ -565,19 +564,8 @@ export function createSettings(ctx, { mode = "modal" } = {}) {
   let fmRowIdSeq = 0;
   let fmRowEls = new Map(); // id -> {rowEl, extInput, modeSelect, warnEl}(入力中の全行再描画を避けるため)
 
-  // 更新(バージョン情報タブ)の状態。phaseは
-  //   idle      … まだ何も押していない
-  //   checking  … 「更新を確認」の返事待ち
-  //   checked   … 確認が終わった(checkResultに結果が入っている)
-  //   applying  … 「更新する」を押してダウンロード〜入れ替え中
-  //   failed    … 適用の途中で失敗した(progressMessageに理由が入っている)
-  // 設定ウィンドウを開いている間だけ保持すればよいので、保存はしない。
-  let updatePhase = "idle";
-  let updateCheckResult = null;
-  // 「通信を確かめる」(仕様書 U-08)の結果。{ ok, message, logFolderPath } または null。
-  let connectionCheckResult = null;
-  let connectionChecking = false;
-  let updateProgress = null; // { message, percent } percentが0未満なら進捗バーを出さない
+  // 更新の確認先の保存に失敗したときの理由(バージョン情報タブ)。
+  let updateSourceError = "";
 
   // キーバインドタブの状態。
   let capturingCommandId = null;
@@ -604,12 +592,8 @@ export function createSettings(ctx, { mode = "modal" } = {}) {
         settingsCache = null;
         schedulePrefetch();
       }
-      // 更新の確認・適用(仕様書 U-01〜U-04)の返信。バージョン情報タブを開いている
-      // ときだけ意味を持つが、閉じている間に届いても状態だけ更新しておけば、
-      // 開き直したときにそのまま最後の結果が出る。
-      if (msg.type === "update-check-result") { handleUpdateCheckResult(msg); return; }
-      if (msg.type === "connection-check-result") { handleConnectionCheckResult(msg); return; }
-      if (msg.type === "update-progress") { handleUpdateProgress(msg); return; }
+      // 更新の確認先の保存結果(仕様書 第4.1a節)。小窓と通知は src/updates.js が受け持つ。
+      if (msg.type === "update-source-result") { handleUpdateSourceResult(msg); return; }
     });
   }
 
@@ -978,7 +962,11 @@ export function createSettings(ctx, { mode = "modal" } = {}) {
     draft.licenses = Array.isArray(msg.licenses) ? msg.licenses.slice() : [];
     // 更新の問い合わせ先(仕様書 U-02)。設定画面から編集はできないため保存対象ではなく、
     // 「どこへ通信するのか」を見せるためだけに使う。
-    draft.updateCheckUrl = typeof msg.updateCheckUrl === "string" ? msg.updateCheckUrl : "";
+    draft.updateSource = typeof msg.updateSource === "string" ? msg.updateSource : "";
+    draft.updateManagedSource = !!msg.updateManagedSource;
+    draft.updateManagedCheck = !!msg.updateManagedCheck;
+    draft.updateDisabledReason = typeof msg.updateDisabledReason === "string" ? msg.updateDisabledReason : "";
+    updateSourceError = "";
     // いまレジストリに登録されている関連付け先(表示専用。保存対象ではない)。
     // C#側 FileAssociationService.GetCurrentTarget の結果で、押したときだけ更新される。
     draft.fileAssociationTarget = normalizeAssocTarget(msg.fileAssociationTarget);
@@ -2216,159 +2204,53 @@ export function createSettings(ctx, { mode = "modal" } = {}) {
   // "settings"応答に含める(appVersion/webView2Version/dotNetVersion/logFolderPath/
   // themeFolderPath/licenses。既存のsettingsFilePathも流用)。ボタンはブリッジへ
   // メッセージを送るだけで、応答を待たず押した側だけ完結する(advanced操作ボタンと同じ作法)。
-  // ---- 更新(仕様書 U-01〜U-04) ----
-  // 通信するのは利用者がボタンを押したときだけで、起動時や定期的な確認は行わない。
-  // 画面はupdatePhase/updateCheckResult/updateProgressの3つだけを見て組み立て、
-  // C#からの返信が届くたびにこのセクションだけを描き直す(入力欄が無いので作り直してよい)。
+  // ---- 更新(仕様書 第4.1a節) ----
+  // 確認先は欄を離れたときにすぐ保存する(入力の誤りはその場に出し、保存しない)。
+  // 「起動時に確認」は他の項目と同じく「保存」で反映する。
   function updateSectionHtml() {
     if (!ctx.bridge) {
       return '<div class="settings-field-desc">この画面単体では更新を確認できません。</div>';
     }
-    const busy = updatePhase === "checking" || updatePhase === "applying";
-    const checkLabel = updatePhase === "checking" ? "確認しています…" : "更新を確認";
-    let body = "";
-
-    if (updatePhase === "applying" || updatePhase === "failed") {
-      const percent = updateProgress && typeof updateProgress.percent === "number" ? updateProgress.percent : -1;
-      const isError = updatePhase === "failed";
-      // 失敗したときは、手で入れ替えるための導線を残す。
-      // 【なぜ要るか】更新のダウンロードだけが通らないネットワーク(会社のプロキシ等)が
-      // 実際にある。そこでは自動更新が何度やっても終わらないので、リリースページから
-      // 自分で取ってきて入れ替える道が要る(仕様書はもともと手動更新を許容している)。
-      // 以前はここでボタンを出しておらず、失敗した人ほど導線を失っていた。
-      const failedActions = isError && updateCheckResult && updateCheckResult.releaseUrl
-        ? `<div class="settings-info-row">
-          <button type="button" class="btn tiny" data-update-action="open-release">リリースページを開く</button>
-        </div>
-        <div class="settings-field-desc">自動で更新できない場合は、リリースページからZipを取得して、いまのPane.exeとdistフォルダを置き換えてください。</div>`
-        : "";
-      body = `
-        <div class="settings-update-status${isError ? " error" : ""}">${escapeHtml((updateProgress && updateProgress.message) || "")}</div>
-        ${percent >= 0 ? `<div class="settings-update-bar"><span style="width:${Math.max(0, Math.min(100, percent))}%"></span></div>` : ""}
-        ${failedActions}`;
-    } else if (updatePhase === "checked" && updateCheckResult) {
-      const r = updateCheckResult;
-      const sizeText = r.sizeBytes > 0 ? `（約${Math.round(r.sizeBytes / (1024 * 1024))}MB）` : "";
-      body = `
-        <div class="settings-update-status${r.status === "error" ? " error" : ""}">${escapeHtml(r.message || "")}</div>
-        <div class="settings-info-row">
-          ${r.canApply ? `<button type="button" class="btn tiny primary" data-update-action="apply">更新する${escapeHtml(sizeText)}</button>` : ""}
-          ${r.releaseUrl ? '<button type="button" class="btn tiny" data-update-action="open-release">リリースページを開く</button>' : ""}
-        </div>`;
-    }
-
-    // 問い合わせ先を隠さずに出す(仕様書 U-02)。どこへ通信するのかを、設定ファイルを
-    // 開かなくてもこの画面で確かめられるようにするため。
-    const url = draft.updateCheckUrl || "";
-    // 「通信を確かめる」(仕様書 U-08)。更新が要らない状態(最新版)でも押せることが要点で、
-    // 会社のネットワーク等で配布物のダウンロードだけが通らない場合の切り分けに使う。
-    const connectionLabel = connectionChecking ? "確かめています…" : "通信を確かめる";
-    const connectionBody = connectionCheckResult
-      ? `<div class="settings-update-status${connectionCheckResult.ok ? "" : " error"}">${escapeHtml(connectionCheckResult.message)}</div>
-         <div class="settings-field-desc">詳しい内訳はログに残しています。${connectionCheckResult.logFolderPath ? `（${escapeHtml(connectionCheckResult.logFolderPath)}）` : ""}</div>`
-      : "";
+    const managed = draft.updateManagedSource || draft.updateManagedCheck || draft.updateDisabledReason;
+    const adminNotice = draft.updateDisabledReason
+      || `更新の一部は管理者の設定（Pane.update.json）で決められています${draft.updateManagedSource ? `。確認先：${draft.updateSource}` : ""}`;
     return `
-      <p class="settings-intro">下のボタンは、押したときに配布元へ問い合わせます。起動時の確認と自動の更新は、上のチェックで切り替えられます。</p>
+      <div class="settings-field-desc">いまの版：${escapeHtml(draft.appVersion || "不明")}</div>
+      ${managed ? `<div class="settings-update-status">${escapeHtml(adminNotice)}</div>` : ""}
+      ${fieldCheckbox("checkUpdateOnStartup", "起動時に確認", "見つかったときは知らせるだけで、勝手には入れ替えません")}
+      <label class="settings-select-row">確認先
+        <input type="text" class="settings-update-source" data-update-source spellcheck="false"
+          placeholder="空欄で GitHub のリリース" value="${escapeHtml(draft.updateSource || "")}"${draft.updateManagedSource || draft.updateDisabledReason ? " disabled" : ""}>
+        <span class="settings-field-desc">https の latest.json か、共有フォルダの完全なパスも指定できます。</span>
+      </label>
+      <div class="settings-update-status error" data-update-source-error role="alert"${updateSourceError ? "" : " hidden"}>${escapeHtml(updateSourceError)}</div>
       <div class="settings-info-row">
-        <button type="button" class="btn tiny" data-update-action="check"${busy ? " disabled" : ""}>${escapeHtml(checkLabel)}</button>
-      </div>
-      ${body}
-      ${url ? `<div class="settings-field-desc">問い合わせ先: ${escapeHtml(url)}</div>` : ""}
-      <div class="settings-group-title" style="margin-top:16px">うまく更新できないとき</div>
-      <div class="settings-info-row">
-        <button type="button" class="btn tiny" data-update-action="check-connection"${connectionChecking ? " disabled" : ""}>${escapeHtml(connectionLabel)}</button>
-      </div>
-      <div class="settings-field-desc">配布物の置き場まで実際に接続してみます。更新はしません（先頭の一部だけ受け取って切ります）。</div>
-      ${connectionBody}`;
-  }
-
-  // 更新セクションだけを描き直す。バージョン情報タブを開いていなければ何もしない
-  // (状態は残るので、開き直したときに最後の結果がそのまま出る)。
-  function refreshUpdateSection() {
-    const host = contentEl && contentEl.querySelector("[data-update-section]");
-    if (!host) return;
-    host.innerHTML = updateSectionHtml();
-    bindUpdateSection(host);
+        <button type="button" class="btn tiny" data-update-action="check"${draft.updateDisabledReason ? " disabled" : ""}>今すぐ確認</button>
+        <button type="button" class="btn tiny" data-update-action="logs">ログのフォルダを開く</button>
+      </div>`;
   }
 
   function bindUpdateSection(host) {
+    const source = host.querySelector("[data-update-source]");
+    source?.addEventListener("change", () => {
+      draft.updateSource = source.value.trim();
+      ctx.bridge.postMessage({ type: "update-save-source", value: draft.updateSource });
+    });
     for (const btn of host.querySelectorAll("[data-update-action]")) {
-      btn.addEventListener("click", () => onUpdateAction(btn.dataset.updateAction));
-    }
-  }
-
-  async function onUpdateAction(action) {
-    if (!ctx.bridge) return;
-    if (action === "check") {
-      updatePhase = "checking";
-      updateCheckResult = null;
-      updateProgress = null;
-      refreshUpdateSection();
-      ctx.bridge.postMessage({ type: "check-update" });
-      return;
-    }
-    if (action === "open-release") {
-      ctx.bridge.postMessage({ type: "open-release-page" });
-      return;
-    }
-    if (action === "check-connection") {
-      connectionChecking = true;
-      connectionCheckResult = null;
-      refreshUpdateSection();
-      ctx.bridge.postMessage({ type: "check-connection" });
-      return;
-    }
-    if (action === "apply") {
-      // 入れ替えのあと自動で再起動するため、始める前に必ず確認する
-      // (押し間違いで作業中のウィンドウが閉じてしまうのを防ぐ)。
-      const version = (updateCheckResult && updateCheckResult.latestVersion) || "新しい版";
-      const ok = await paneConfirm({
-        title: "更新しますか?",
-        message: `${version} をダウンロードして入れ替えます。入れ替えのあとPaneは再起動します。` +
-          "保存していない文書があると更新できないので、先に保存してください。",
-        okLabel: "更新する",
+      btn.addEventListener("click", () => {
+        ctx.bridge.postMessage({ type: btn.dataset.updateAction === "check" ? "update-check" : "open-log-folder" });
       });
-      if (!ok) return;
-      updatePhase = "applying";
-      updateProgress = { message: "準備しています…", percent: -1 };
-      refreshUpdateSection();
-      ctx.bridge.postMessage({ type: "apply-update" });
     }
+    const check = host.querySelector('[data-field="checkUpdateOnStartup"]');
+    if (check && draft.updateManagedCheck) check.disabled = true;
   }
 
-  function handleUpdateCheckResult(msg) {
-    updatePhase = "checked";
-    updateCheckResult = {
-      status: msg.status || "error",
-      currentVersion: msg.currentVersion || "",
-      latestVersion: msg.latestVersion || "",
-      message: msg.message || "",
-      releaseUrl: msg.releaseUrl || "",
-      canApply: !!msg.canApply,
-      sizeBytes: typeof msg.sizeBytes === "number" ? msg.sizeBytes : 0,
-    };
-    refreshUpdateSection();
-  }
-
-  function handleConnectionCheckResult(msg) {
-    connectionChecking = false;
-    connectionCheckResult = {
-      ok: !!msg.ok,
-      message: msg.message || "",
-      logFolderPath: msg.logFolderPath || "",
-    };
-    refreshUpdateSection();
-  }
-
-  function handleUpdateProgress(msg) {
-    // stage="error"は適用の失敗。それ以外(checking/downloading/applying/restarting)は
-    // 進行中で、restartingまで来たらこの画面は間もなく閉じられる。
-    updatePhase = msg.stage === "error" ? "failed" : "applying";
-    updateProgress = {
-      message: msg.message || "",
-      percent: typeof msg.percent === "number" ? msg.percent : -1,
-    };
-    refreshUpdateSection();
+  function handleUpdateSourceResult(msg) {
+    updateSourceError = msg.ok ? "" : msg.error || "保存できませんでした。";
+    const el = contentEl && contentEl.querySelector("[data-update-source-error]");
+    if (!el) return;
+    el.textContent = updateSourceError;
+    el.hidden = !updateSourceError;
   }
 
   function renderVersionInfo(el) {
@@ -2386,10 +2268,6 @@ export function createSettings(ctx, { mode = "modal" } = {}) {
       </div>
       <div class="settings-group">
         <div class="settings-group-title">更新</div>
-        ${fieldCheckbox("checkUpdateOnStartup", "起動時に新しい版があるか確認する",
-          "起動するたびに、配布元へ新しい版があるかを尋ねます。見つかったときは画面右下でお知らせします。下の「新しい版を自動で入れる」をオンにしない限り、断りなく更新することはありません。オフにすると、下の「更新を確認」を押したとき以外は通信しません。")}
-        ${fieldCheckbox("autoUpdate", "新しい版を自動で入れる",
-          "起動時の確認で新しい版が見つかったら、裏でダウンロードしておき、Paneのウィンドウをすべて閉じたときに入れ替えます。作業中のウィンドウが閉じられることはありません。次に開いたときに「更新しました」とお知らせします。起動時の確認がオフのときは働きません。")}
         <div data-update-section>${updateSectionHtml()}</div>
       </div>
       <div class="settings-group">

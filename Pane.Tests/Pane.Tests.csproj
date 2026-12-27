@@ -22,7 +22,6 @@
       Windows 依存を持たないクラスだけをここに並べる。本体側でこのファイルに Windows 専用の
       API を持ち込むと、このプロジェクトのビルドが壊れて気づける(それがこの構成の狙いでもある)。
     -->
-    <Compile Include="../Pane/UpdateCheckLogic.cs" Link="取り込み/UpdateCheckLogic.cs" />
     <Compile Include="../Pane/LogReviewLogic.cs" Link="取り込み/LogReviewLogic.cs" />
     <Compile Include="../Pane/LargeFileGuard.cs" Link="取り込み/LargeFileGuard.cs" />
     <Compile Include="../Pane/DefaultAppTargetLogic.cs" Link="取り込み/DefaultAppTargetLogic.cs" />
@@ -52,8 +51,8 @@
     <Compile Include="../Pane/ExternalFileStateLogic.cs" Link="取り込み/ExternalFileStateLogic.cs" />
     <Compile Include="../Pane/DistIntegrity.cs" Link="取り込み/DistIntegrity.cs" />
     <Compile Include="../Pane/RecycleBinLogic.cs" Link="取り込み/RecycleBinLogic.cs" />
-    <Compile Include="../Pane/UpdateRollbackLogic.cs" Link="取り込み/UpdateRollbackLogic.cs" />
     <Compile Include="../Pane/TrayIconLogic.cs" Link="取り込み/TrayIconLogic.cs" />
+    <Compile Include="../Pane/Update/*.cs" Link="取り込み/Update/%(Filename).cs" />
   </ItemGroup>
 
   <ItemGroup>

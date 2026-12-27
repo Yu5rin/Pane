@@ -1,14 +1,14 @@
-// 設定「バージョン情報」→「更新」(仕様書 U-01〜U-04)の検証。ポートは8214。
+// 更新の画面(仕様書 第4.1a節)の検証。ポートは8214。
 //
-// 確認するのは「利用者がボタンを押したときにだけ通信すること」と、C#からの返信
-// (update-check-result / update-progress)で画面が正しく変わること。実際の通信・
-// ダウンロード・入れ替えはC#側(Pane/UpdateService.cs)の担当で、ここでは扱わない。
+// 確認するのは、C#からのメッセージで帯・通知・小窓が仕様どおりに出ること、利用者の操作で
+// 正しいメッセージを送ること。実際の通信・ダウンロード・入れ替えはC#側の担当で、
+// Pane.Tests/UpdateTests.cs が確かめる。
 //
-// 構成:
-//   セッションA: 最新版だったとき / 新しい版があったとき / 各ボタンの送信メッセージ
-//   セッションB: 「更新する」を押してからの進捗表示と失敗表示
-//   セッションC: 画面を開いただけでは何も送らない(自動では通信しない)
-//   セッションG: 「新しい版を自動で入れる」(U-10)の設定と「更新しました」の帯
+//   (A) 設定画面の「更新」欄
+//   (B) 「新しい版があります」の小窓
+//   (C) 更新中の小窓は閉じられない
+//   (D) 通知
+//   (E) 本体ウィンドウの帯と、本文が変わった回数の返答
 const PORT = 8214;
 import pw from "playwright";
 const { chromium } = pw;
@@ -23,19 +23,16 @@ const allConsoleErrors = [];
 const SETTINGS_REPLY = {
   type: "settings",
   theme: "light",
-  appVersion: "1.0.4",
-  webView2Version: "120.0.2210.144",
-  dotNetVersion: "8.0.10",
-  settingsFilePath: "C:\\Users\\test\\AppData\\Local\\Pane\\settings.json",
-  logFolderPath: "C:\\Users\\test\\AppData\\Local\\Pane\\logs",
-  themeFolderPath: "C:\\Users\\test\\AppData\\Local\\Pane\\themes",
+  appVersion: "1.6.1",
   licenses: [{ name: "CodeMirror 6", license: "MIT License" }],
-  updateCheckUrl: "https://api.github.com/repos/Yu5rin/pane/releases/latest",
+  updateSource: "",
+  updateManagedSource: false,
+  updateManagedCheck: false,
+  updateDisabledReason: "",
   checkUpdateOnStartup: true,
-  autoUpdate: false,
 };
 
-async function newPage() {
+async function newPage(file) {
   const page = await browser.newPage();
   page.on("pageerror", (e) => allErrors.push(String(e.stack || e)));
   page.on("console", (m) => { if (m.type() === "error") allConsoleErrors.push(m.text()); });
@@ -50,422 +47,178 @@ async function newPage() {
     };
     window.__reply = (data) => listeners.forEach((fn) => fn({ data }));
   });
-  await page.goto(`http://localhost:${PORT}/settings-window.html`);
+  await page.goto(`http://localhost:${PORT}/${file}`);
   await page.waitForTimeout(700);
-  await page.evaluate((reply) => window.__reply(reply), SETTINGS_REPLY);
-  await page.waitForTimeout(300);
   return page;
 }
 
-// 「バージョン情報」カテゴリを開く。
-async function openVersionInfo(page) {
+async function settingsPage(extra = {}) {
+  const page = await newPage("settings-window.html");
+  await reply(page, { ...SETTINGS_REPLY, ...extra });
   const cats = await page.$$eval(".settings-nav-item", (els) => els.map((e) => e.textContent.trim()));
-  const idx = cats.findIndex((c) => c === "バージョン情報");
-  await page.click(`.settings-nav-item >> nth=${idx}`);
+  await page.click(`.settings-nav-item >> nth=${cats.indexOf("バージョン情報")}`);
   await page.waitForTimeout(200);
-  return idx >= 0;
+  return page;
 }
 
-const sentTypes = (page) => page.evaluate(() => window.__sent.map((m) => m.type));
-const sectionText = (page) =>
-  page.evaluate(() => document.querySelector("[data-update-section]")?.textContent ?? "");
+async function reply(page, data) {
+  await page.evaluate((d) => window.__reply(d), data);
+  await page.waitForTimeout(150);
+}
+
+const sent = (page, type) => page.evaluate((t) => window.__sent.filter((m) => m.type === t), type);
+const sectionText = (page) => page.$eval("[data-update-section]", (el) => el.textContent);
+const dialogButtons = (page) =>
+  page.$$eval(".update-dialog .pane-dialog-actions button", (els) =>
+    els.map((b) => `${b.textContent}${b.classList.contains("pane-dialog-btn-primary") ? "*" : ""}`));
 
 // ============================================================
-// (A) 確認の結果表示と、各ボタンの送信メッセージ
+// (A) 設定の「更新」欄
 // ============================================================
 {
-  const page = await newPage();
-  ok("(A) バージョン情報カテゴリがある", await openVersionInfo(page));
-  ok("(A) 「更新」セクションがある", (await page.$("[data-update-section]")) !== null);
-  ok("(A) 「更新を確認」ボタンがある", (await page.$('[data-update-action="check"]')) !== null);
-  ok("(A) 押す前は「更新する」ボタンが出ていない", (await page.$('[data-update-action="apply"]')) === null);
+  const page = await settingsPage();
+  const text = await sectionText(page);
+  ok("(A) いまの版を出す", text.includes("いまの版：1.6.1"));
+  ok("(A) 起動時に確認の説明を出す", text.includes("見つかったときは知らせるだけで、勝手には入れ替えません"));
+  ok("(A) 開いただけでは確認しない", (await sent(page, "update-check")).length === 0);
+  ok("(A) 自動で入れる設定は無い", (await page.$('[data-field="autoUpdate"]')) === null);
 
-  // 押すと check-update を送り、その間はボタンが押せなくなる。
   await page.click('[data-update-action="check"]');
-  await page.waitForTimeout(150);
-  ok("(A) 「更新を確認」でcheck-updateを送る", (await sentTypes(page)).includes("check-update"));
-  ok("(A) 確認中はボタンが押せない",
-    await page.$eval('[data-update-action="check"]', (b) => b.disabled));
+  ok("(A) 「今すぐ確認」でupdate-checkを送る", (await sent(page, "update-check")).length === 1);
+  await page.click('[data-update-action="logs"]');
+  ok("(A) 「ログのフォルダを開く」でopen-log-folderを送る", (await sent(page, "open-log-folder")).length === 1);
 
-  // 最新版だった場合。
-  await page.evaluate(() => window.__reply({
-    type: "update-check-result", status: "latest", currentVersion: "1.0.4", latestVersion: "v1.0.4",
-    message: "お使いのPaneは最新版です。", releaseUrl: "https://github.com/Yu5rin/pane/releases/tag/v1.0.4",
-    canApply: false, sizeBytes: 0,
-  }));
-  await page.waitForTimeout(200);
-  ok(`(A) 最新版のときメッセージが出る "${await sectionText(page)}"`,
-    (await sectionText(page)).includes("最新版です"));
-  ok("(A) 最新版のときは「更新する」ボタンを出さない", (await page.$('[data-update-action="apply"]')) === null);
-  ok("(A) 確認が終わればボタンがまた押せる",
-    !(await page.$eval('[data-update-action="check"]', (b) => b.disabled)));
-
-  // 新しい版があった場合。
-  await page.evaluate(() => window.__reply({
-    type: "update-check-result", status: "available", currentVersion: "1.0.4", latestVersion: "v1.0.5",
-    message: "新しい版 v1.0.5 があります。", releaseUrl: "https://github.com/Yu5rin/pane/releases/tag/v1.0.5",
-    canApply: true, sizeBytes: 75 * 1024 * 1024,
-  }));
-  await page.waitForTimeout(200);
-  const availableText = await sectionText(page);
-  ok(`(A) 新しい版があるとメッセージが出る "${availableText}"`, availableText.includes("v1.0.5"));
-  ok("(A) 新しい版があると「更新する」ボタンが出る", (await page.$('[data-update-action="apply"]')) !== null);
-  ok(`(A) おおよそのサイズが出る "${availableText}"`, availableText.includes("75MB"));
-  ok("(A) 「リリースページを開く」ボタンが出る", (await page.$('[data-update-action="open-release"]')) !== null);
-
-  await page.click('[data-update-action="open-release"]');
-  await page.waitForTimeout(150);
-  ok("(A) 「リリースページを開く」でopen-release-pageを送る",
-    (await sentTypes(page)).includes("open-release-page"));
-  // URLはJS側から渡さない(C#側が控えている値だけを開く)。
-  const releaseMsg = await page.evaluate(() =>
-    window.__sent.filter((m) => m.type === "open-release-page").pop());
-  ok(`(A) open-release-pageにURLを載せない ${JSON.stringify(releaseMsg)}`,
-    Object.keys(releaseMsg).length === 1);
-
-  // 自動で入れ替えられる配布物が無い場合は「更新する」を出さない。
-  await page.evaluate(() => window.__reply({
-    type: "update-check-result", status: "available", currentVersion: "1.0.4", latestVersion: "v1.0.5",
-    message: "新しい版 v1.0.5 がありますが、自動で入れ替えられる配布物が見つかりませんでした。",
-    releaseUrl: "https://github.com/Yu5rin/pane/releases/tag/v1.0.5", canApply: false, sizeBytes: 0,
-  }));
-  await page.waitForTimeout(200);
-  ok("(A) 配布物が無いときは「更新する」を出さず、リリースページだけ案内する",
-    (await page.$('[data-update-action="apply"]')) === null
-    && (await page.$('[data-update-action="open-release"]')) !== null);
-
-  // 確認に失敗した場合。
-  await page.evaluate(() => window.__reply({
-    type: "update-check-result", status: "error", currentVersion: "1.0.4", latestVersion: "",
-    message: "配布元から時間内に応答がありませんでした。", releaseUrl: "", canApply: false, sizeBytes: 0,
-  }));
-  await page.waitForTimeout(200);
-  ok("(A) 確認に失敗すると理由がエラーとして出る",
-    (await page.$(".settings-update-status.error")) !== null
-    && (await sectionText(page)).includes("応答がありませんでした"));
-
+  await page.fill("[data-update-source]", "http://example.com/");
+  await page.press("[data-update-source]", "Tab");
+  const saved = await sent(page, "update-save-source");
+  ok("(A) 確認先は欄を離れたときに送る", saved.length === 1 && saved[0].value === "http://example.com/");
+  await reply(page, { type: "update-source-result", ok: false, error: "http は使えません。", value: "" });
+  ok("(A) 入力の誤りはその場に出す",
+    await page.$eval("[data-update-source-error]", (el) => !el.hidden && el.textContent === "http は使えません。"));
+  await reply(page, { type: "update-source-result", ok: true, error: "", value: "" });
+  ok("(A) 直れば誤りを消す", await page.$eval("[data-update-source-error]", (el) => el.hidden));
+  await page.close();
+}
+{
+  const page = await settingsPage({ updateManagedSource: true, updateManagedCheck: true, updateSource: "\\\\fs\\Pane" });
+  ok("(A) 管理者の設定があることを出す", (await sectionText(page)).includes("Pane.update.json"));
+  ok("(A) 管理者の確認先は変えられない", await page.$eval("[data-update-source]", (el) => el.disabled));
+  ok("(A) 管理者の「起動時に確認」は変えられない",
+    await page.$eval('[data-field="checkUpdateOnStartup"]', (el) => el.disabled));
+  await page.close();
+}
+{
+  const page = await settingsPage({ updateDisabledReason: "管理者の設定で、更新は止められています。" });
+  ok("(A) 止められている理由を出す", (await sectionText(page)).includes("更新は止められています"));
+  ok("(A) 止められていれば確認できない", await page.$eval('[data-update-action="check"]', (el) => el.disabled));
   await page.close();
 }
 
 // ============================================================
-// (B) 「更新する」の確認ダイアログ・進捗・失敗
+// (B) 「新しい版があります」の小窓
 // ============================================================
 {
-  const page = await newPage();
-  await openVersionInfo(page);
-  await page.click('[data-update-action="check"]');
-  await page.evaluate(() => window.__reply({
-    type: "update-check-result", status: "available", currentVersion: "1.0.4", latestVersion: "v1.0.5",
-    message: "新しい版 v1.0.5 があります。", releaseUrl: "https://example.com/r",
-    canApply: true, sizeBytes: 1024,
-  }));
-  await page.waitForTimeout(200);
+  const page = await settingsPage();
+  const ask = { type: "update-ask", current: "1.6.1", latest: "1.7.0", notes: "不具合を直しました", canInstall: true, reason: "" };
+  await reply(page, ask);
+  ok("(B) 見出し", (await page.textContent(".update-dialog .pane-dialog-title")) === "新しい版があります");
+  const body = await page.textContent(".update-dialog .pane-dialog-message");
+  ok("(B) 本文の順(版・更新内容・説明)",
+    body.indexOf("いまの版：1.6.1　新しい版：1.7.0") === 0
+    && body.indexOf("不具合を直しました") > 0
+    && body.indexOf("ダウンロードして照合（SHA256）してから入れ替え、Pane を再起動します。設定やデータはそのまま残ります。")
+      > body.indexOf("不具合を直しました"));
+  ok(`(B) ボタンの並び ${JSON.stringify(await dialogButtons(page))}`,
+    JSON.stringify(await dialogButtons(page)) === JSON.stringify(["今すぐ更新*", "あとで", "配布元を開く"]));
 
-  // 押すとまず確認ダイアログが出る(再起動を伴うため)。キャンセルしたら何も送らない。
-  const sentBefore = (await sentTypes(page)).length;
-  await page.click('[data-update-action="apply"]');
-  await page.waitForTimeout(200);
-  const dialog = await page.evaluate(() => {
-    const overlay = document.querySelector(".pane-dialog-overlay");
-    if (!overlay) return null;
-    return {
-      title: overlay.querySelector(".pane-dialog-title")?.textContent || "",
-      message: overlay.querySelector(".pane-dialog-message")?.textContent || "",
-      buttons: Array.from(overlay.querySelectorAll(".pane-dialog-btn")).map((x) => x.textContent.trim()),
-    };
-  });
-  ok(`(B) 「更新する」でまず確認ダイアログが出る ${JSON.stringify(dialog)}`, dialog !== null);
-  ok("(B) 再起動することを伝えている", (dialog?.message || "").includes("再起動"));
-  ok(`(B) 新しい版のバージョンを伝えている ${JSON.stringify(dialog?.message)}`,
-    (dialog?.message || "").includes("v1.0.5"));
-
-  await page.click(".pane-dialog-actions .pane-dialog-btn >> nth=0"); // 先頭がキャンセル(dialog.js参照)
-  await page.waitForTimeout(200);
-  ok("(B) キャンセルするとapply-updateを送らない",
-    !(await sentTypes(page)).slice(sentBefore).includes("apply-update"));
-
-  // もう一度押してOKすると apply-update を送る。
-  await page.click('[data-update-action="apply"]');
-  await page.waitForTimeout(200);
-  await page.click(".pane-dialog-btn-primary");
-  await page.waitForTimeout(200);
-  ok("(B) OKするとapply-updateを送る", (await sentTypes(page)).includes("apply-update"));
-
-  // 進捗が届くと進捗バーが伸びる。
-  await page.evaluate(() => window.__reply({
-    type: "update-progress", stage: "downloading", message: "ダウンロード中… 45%", percent: 45,
-  }));
-  await page.waitForTimeout(200);
-  const barWidth = await page.evaluate(() =>
-    document.querySelector(".settings-update-bar > span")?.style.width ?? "");
-  ok(`(B) 進捗バーが割合どおりに伸びる "${barWidth}"`, barWidth === "45%");
-  ok("(B) 進捗の文言が出る", (await sectionText(page)).includes("45%"));
-
-  // 割合の無い段階では進捗バーを出さない。
-  await page.evaluate(() => window.__reply({
-    type: "update-progress", stage: "applying", message: "入れ替えています…", percent: -1,
-  }));
-  await page.waitForTimeout(200);
-  ok("(B) 割合の無い段階では進捗バーを出さない", (await page.$(".settings-update-bar")) === null);
-  ok("(B) 段階の文言は出る", (await sectionText(page)).includes("入れ替えています"));
-
-  // 失敗するとエラーとして出て、もう一度確認できるようになる。
-  await page.evaluate(() => window.__reply({
-    type: "update-progress", stage: "error",
-    message: "保存されていない変更があります。更新には再起動が必要なので、先に保存してください。",
-  }));
-  await page.waitForTimeout(200);
-  ok("(B) 失敗すると理由がエラーとして出る",
-    (await page.$(".settings-update-status.error")) !== null
-    && (await sectionText(page)).includes("先に保存してください"));
-  ok("(B) 失敗後も「更新を確認」を押し直せる",
-    !(await page.$eval('[data-update-action="check"]', (b) => b.disabled)));
-
-  // 失敗したときこそ、手で入れ替えるための導線が要る。
-  // 【なぜ固定するか】更新のダウンロードだけが通らないネットワーク(会社のプロキシ等)が
-  // 実際にある。そこでは自動更新が何度やっても終わらないので、リリースページから
-  // 自分で取ってくる道が残っていないと詰む。以前はここでボタンを出しておらず、
-  // 失敗した人ほど導線を失っていた。
-  ok("(B) 失敗しても「リリースページを開く」が出る",
-    (await page.$('[data-update-action="open-release"]')) !== null);
-  ok("(B) 失敗時に手で入れ替える方法を案内する",
-    (await sectionText(page)).includes("Zipを取得"));
-  await page.click('[data-update-action="open-release"]');
-  await page.waitForTimeout(200);
-  ok("(B) 失敗時のボタンからもリリースページを開ける",
-    (await sentTypes(page)).includes("open-release-page"));
-
-  // ---- 通信を確かめる(仕様書 U-08) ----
-  //
-  // 【なぜこの入口が要るか】会社のネットワークで、更新の確認は通るのに配布物の
-  // ダウンロードだけが失敗する事例があった。原因を追うログを入れた版を配っても、
-  // それを入れた時点で「最新版だから更新するものが無い」状態になり、ダウンロードを
-  // 試す手段そのものが消える。最新版のままでも通信だけを試せる入口が要る。
-  ok("(B) 「通信を確かめる」ボタンがある",
-    (await page.$('[data-update-action="check-connection"]')) !== null);
-  await page.click('[data-update-action="check-connection"]');
-  await page.waitForTimeout(200);
-  ok("(B) 押すとcheck-connectionを送る", (await sentTypes(page)).includes("check-connection"));
-  ok("(B) 確認中はボタンを押せない",
-    await page.$eval('[data-update-action="check-connection"]', (b) => b.disabled));
-
-  await page.evaluate(() => window.__reply({
-    type: "connection-check-result", ok: true,
-    message: "配布物の置き場まで届きました（256KBを受け取って確認を終えました）。",
-    logFolderPath: "C:\\Users\\Test\\AppData\\Local\\Pane\\logs",
-  }));
-  await page.waitForTimeout(200);
-  ok("(B) 成功の結果が出る", (await sectionText(page)).includes("配布物の置き場まで届きました"));
-  ok("(B) 成功はエラー表示にしない",
-    (await page.$$(".settings-update-status.error")).length === 0
-    || !(await page.$eval(".settings-update-status.error", (e) => e.textContent)).includes("届きました"));
-  ok("(B) 結果のあとボタンを押し直せる",
-    !(await page.$eval('[data-update-action="check-connection"]', (b) => b.disabled)));
-
-  await page.evaluate(() => window.__reply({
-    type: "connection-check-result", ok: false,
-    message: "配布物の置き場から 403 が返りました。ネットワークの経路で止められている可能性があります。",
-    logFolderPath: "",
-  }));
-  await page.waitForTimeout(200);
-  ok("(B) 失敗の結果はエラーとして出る",
-    (await page.$(".settings-update-status.error")) !== null
-    && (await sectionText(page)).includes("403"));
-
-  await page.close();
-}
-
-// ============================================================
-// (C) 自動では通信しない(仕様書 U-01: 押したときだけ)
-// ============================================================
-{
-  const page = await newPage();
-  await openVersionInfo(page);
-  await page.waitForTimeout(500);
-  const types = await sentTypes(page);
-  ok(`(C) 画面を開いただけではcheck-updateを送らない ${JSON.stringify(types)}`,
-    !types.includes("check-update"));
-  ok("(C) 画面を開いただけではapply-updateを送らない", !types.includes("apply-update"));
-  await page.close();
-}
-
-// ============================================================
-// (E) 起動時の更新確認の設定(U-06)と問い合わせ先の表示(U-02)
-// ============================================================
-{
-  const page = await newPage();
-  await openVersionInfo(page);
-
-  const toggle = await page.$('input[data-field="checkUpdateOnStartup"]');
-  ok("(E) 「起動時に新しい版があるか確認する」のチェックがある", toggle !== null);
-  ok("(E) 設定の値が反映される(true→チェック済み)", await toggle.isChecked());
-
-  ok(`(E) 問い合わせ先が画面に出る "${await sectionText(page)}"`,
-    (await sectionText(page)).includes("api.github.com/repos/Yu5rin/pane"));
-
-  // 外して保存すると checkUpdateOnStartup: false が送られる。
-  await page.uncheck('input[data-field="checkUpdateOnStartup"]');
-  await page.waitForTimeout(150);
-  const before = (await sentTypes(page)).length;
-  await page.click('[data-act="save"]');
-  await page.waitForTimeout(300);
-  const saved = await page.evaluate((n) =>
-    window.__sent.slice(n).filter((m) => m.type === "save-settings").pop(), before);
-  ok(`(E) チェックを外して保存するとfalseが送られる 実際=${JSON.stringify(saved?.settings?.checkUpdateOnStartup)}`,
-    !!saved && saved.settings.checkUpdateOnStartup === false);
-
-  // 更新セクションを描き直しても、チェックの状態は巻き込まれない
-  // (チェックは動的に描き直す範囲の外に置いてある)。
-  await page.evaluate(() => window.__reply({
-    type: "update-check-result", status: "latest", currentVersion: "1.0.5", latestVersion: "v1.0.5",
-    message: "お使いのPaneは最新版です。", releaseUrl: "", canApply: false, sizeBytes: 0,
-  }));
-  await page.waitForTimeout(200);
-  ok("(E) 確認結果を描き直してもチェックの状態が保たれる",
-    !(await page.$eval('input[data-field="checkUpdateOnStartup"]', (b) => b.checked)));
-
-  await page.close();
-}
-
-// ============================================================
-// (G) 「新しい版を自動で入れる」(U-10)。既定はオフで、オンにして保存すると true が送られる
-// ============================================================
-{
-  const page = await newPage();
-  await openVersionInfo(page);
-
-  const auto = await page.$('input[data-field="autoUpdate"]');
-  ok("(G) 「新しい版を自動で入れる」のチェックがある", auto !== null);
-  ok("(G) 既定(false)ではチェックされていない", !(await auto.isChecked()));
-  const desc = await page.evaluate(() => document.querySelector('input[data-field="autoUpdate"]')
-    .closest(".settings-field, label, div").parentElement.textContent);
-  ok("(G) 説明に「ウィンドウをすべて閉じたとき」に入れ替えることが書いてある", desc.includes("ウィンドウをすべて閉じたとき"));
-
-  await page.check('input[data-field="autoUpdate"]');
-  await page.waitForTimeout(150);
-  const before = (await sentTypes(page)).length;
-  await page.click('[data-act="save"]');
-  await page.waitForTimeout(300);
-  const saved = await page.evaluate((n) =>
-    window.__sent.slice(n).filter((m) => m.type === "save-settings").pop(), before);
-  ok(`(G) チェックして保存するとtrueが送られる 実際=${JSON.stringify(saved?.settings?.autoUpdate)}`,
-    !!saved && saved.settings.autoUpdate === true);
-  ok("(G) チェックしただけでは確認も更新も始めない",
-    !(await sentTypes(page)).some((t) => t === "check-update" || t === "apply-update"));
-  await page.close();
-}
-
-// ============================================================
-// (F) 更新の案内(U-06)の帯 — 本体ウィンドウ側
-// ============================================================
-{
-  const page = await browser.newPage();
-  page.on("pageerror", (e) => allErrors.push(String(e.stack || e)));
-  page.on("console", (m) => { if (m.type() === "error") allConsoleErrors.push(m.text()); });
-  await page.addInitScript(() => {
-    const listeners = [];
-    window.__sent = [];
-    window.chrome = {
-      webview: {
-        postMessage: (m) => { window.__sent.push(m); },
-        addEventListener: (_t, fn) => listeners.push(fn),
-      },
-    };
-    window.__reply = (data) => listeners.forEach((fn) => fn({ data }));
-  });
-  await page.goto(`http://localhost:${PORT}/index.html`);
-  await page.waitForTimeout(800);
-
-  ok("(F) 何も無ければ帯は出ていない",
-    await page.$eval("#ad-banner", (el) => el.hidden));
-
-  await page.evaluate(() => window.__reply({
-    type: "update-available", latestVersion: "v1.0.6", message: "新しい版 v1.0.6 があります。",
-  }));
-  await page.waitForTimeout(200);
-  ok("(F) update-availableで帯が出る", !(await page.$eval("#ad-banner", (el) => el.hidden)));
-  const bannerText = await page.$eval("#ad-banner-text", (el) => el.textContent);
-  ok(`(F) 新しい版のバージョンが出る "${bannerText}"`, bannerText.includes("v1.0.6"));
-  ok("(F) 「更新する」ボタンが出る",
-    (await page.$eval("#ad-banner-action", (el) => el.textContent)) === "更新する");
-
-  // 押すと、その場で確認を出し、「更新する」を選んだら更新を始める(2026-11-15、利用者の指摘)。
-  // 以前は設定の「バージョン情報」が開くだけで、そこでもう一度押す必要があった。
-  const banner = () => page.evaluate(() => ({
-    hidden: document.getElementById("ad-banner").hidden,
-    text: document.getElementById("ad-banner-text").textContent,
-    action: document.getElementById("ad-banner-action").hidden ? null : document.getElementById("ad-banner-action").textContent,
-  }));
-  const applySent = () => page.evaluate(() => window.__sent.filter((m) => m.type === "apply-update").length);
-  await page.click("#ad-banner-action");
-  await page.waitForTimeout(200);
-  const confirmTitle = await page.$eval(".pane-dialog-title", (el) => el.textContent).catch(() => null);
-  ok(`(F) 「更新する」でまず確認が出る "${confirmTitle}"`, confirmTitle === "更新しますか?");
-  ok("(F) 確認の前には、まだ更新を始めない", (await applySent()) === 0);
-  ok("(F) 設定画面は開かない", !(await page.evaluate(() => window.__sent.some((m) => m.type === "open-settings-window"))));
-
-  // 確認で「キャンセル」: 更新は始めず、お知らせを出し直す(押せなくならない)。
-  await page.locator(".pane-dialog-btn").filter({ hasText: "キャンセル" }).click();
-  await page.waitForTimeout(200);
-  ok("(F) キャンセルしたら更新を始めない", (await applySent()) === 0);
-  const afterCancel = await banner();
-  ok(`(F) キャンセルしたらお知らせが残り、もう一度押せる ${JSON.stringify(afterCancel)}`,
-    !afterCancel.hidden && afterCancel.action === "更新する" && afterCancel.text.includes("v1.0.6"));
-
-  // 確認で「更新する」: apply-update を1回だけ送り、進み具合を帯に出す。
-  await page.click("#ad-banner-action");
-  await page.waitForTimeout(200);
-  await page.locator(".pane-dialog-btn").filter({ hasText: "更新する" }).click();
-  await page.waitForTimeout(200);
-  ok("(F) 確認で「更新する」を選ぶと、更新を始める(apply-updateを1回送る)", (await applySent()) === 1);
-  await page.evaluate(() => window.__reply({ type: "update-progress", stage: "downloading", message: "ダウンロード中… 40%", percent: 40 }));
+  await page.keyboard.press("Escape");
   await page.waitForTimeout(100);
-  const progress = await banner();
-  ok(`(F) 進み具合が帯に出る ${JSON.stringify(progress)}`, !progress.hidden && progress.text === "ダウンロード中… 40%" && progress.action === null);
-  // 進んでいる間に、もう一度お知らせが届いて押されても、二重には始めない。
-  await page.evaluate(() => window.__reply({ type: "update-available", latestVersion: "v1.0.6", message: "新しい版 v1.0.6 があります。" }));
+  ok("(B) Escは「あとで」", (await page.$(".update-dialog")) === null && (await sent(page, "update-install")).length === 0);
+  await reply(page, ask);
+  await page.click(".update-dialog-close");
+  ok("(B) ×は「あとで」", (await page.$(".update-dialog")) === null && (await sent(page, "update-install")).length === 0);
+  await reply(page, ask);
+  await page.keyboard.press("Enter");
   await page.waitForTimeout(100);
-  await page.click("#ad-banner-action");
-  await page.waitForTimeout(200);
-  ok("(F) 更新の途中で押しても、確認も更新も重ねて始めない",
-    (await applySent()) === 1 && !(await page.$(".pane-dialog-overlay")));
+  ok("(B) 主ボタンでupdate-installを送る", (await sent(page, "update-install")).length === 1);
 
-  // 失敗(保存していない文書がある等): 理由を帯に出し、設定画面で確かめられるようにする。
-  await page.evaluate(() => window.__reply({ type: "update-progress", stage: "error", message: "保存されていない変更があります。更新には再起動が必要なので、先に保存してください。" }));
+  await reply(page, { ...ask, canInstall: false, reason: "この場所には書き込めないため、入れ替えできません。", notes: "" });
+  ok("(B) 入れ替えられなければ理由を出す",
+    (await page.textContent(".update-dialog .pane-dialog-message")).includes("書き込めない"));
+  ok(`(B) 入れ替えられないときの並び ${JSON.stringify(await dialogButtons(page))}`,
+    JSON.stringify(await dialogButtons(page)) === JSON.stringify(["配布元を開く*", "あとで"]));
+  await page.click(".update-dialog .pane-dialog-btn-primary");
+  ok("(B) 「配布元を開く」でupdate-open-pageを送る", (await sent(page, "update-open-page")).length === 1);
+
+  // ============================================================
+  // (C) 更新中の小窓は閉じられない
+  // ============================================================
+  await reply(page, { type: "update-progress-modal", open: true, percent: -1 });
+  const progressText = await page.textContent(".update-progress-overlay");
+  ok("(C) 見出しと本文", progressText.includes("更新しています")
+    && progressText.includes("ダウンロードと照合をしています。終わると Pane が再起動します…"));
+  ok("(C) 閉じるボタンは無い", (await page.$(".update-progress-overlay button")) === null);
+  await page.keyboard.press("Escape");
+  await page.mouse.click(5, 5);
   await page.waitForTimeout(100);
-  const failed = await banner();
-  ok(`(F) 失敗したら理由を帯に出す ${JSON.stringify(failed)}`, !failed.hidden && failed.text.includes("保存されていない変更") && failed.action === "設定で確認");
-  await page.click("#ad-banner-action");
-  await page.waitForTimeout(150);
-  const opened = await page.evaluate(() => window.__sent.filter((m) => m.type === "open-settings-window").pop());
-  ok(`(F) 失敗のあと「設定で確認」で設定のバージョン情報を開く ${JSON.stringify(opened)}`, opened?.category === "versionInfo");
+  ok("(C) Escと背景のクリックでは閉じない", (await page.$(".update-progress-overlay")) !== null);
+  await reply(page, { type: "update-progress-modal", open: true, percent: 40 });
+  ok("(C) 進行を表示する", (await page.$eval(".update-progress-bar span", (el) => el.style.width)) === "40%");
+  await reply(page, { type: "update-progress-modal", open: false });
+  ok("(C) C#の指示で閉じる", (await page.$(".update-progress-overlay")) === null);
 
-  // 「閉じる」でも消える。
-  await page.evaluate(() => window.__reply({
-    type: "update-available", latestVersion: "v1.0.6", message: "新しい版 v1.0.6 があります。",
-  }));
-  await page.waitForTimeout(150);
-  await page.click("#ad-banner-close");
-  await page.waitForTimeout(150);
-  ok("(F) 「閉じる」で帯が消える", await page.$eval("#ad-banner", (el) => el.hidden));
-
-  // 閉じている間に自動で入れ替えた(U-10)。知らせるだけで、押すボタンは出さない。
-  await page.evaluate(() => window.__reply({ type: "update-applied", message: "Pane を v1.0.6 に更新しました。" }));
-  await page.waitForTimeout(150);
-  ok("(G) update-appliedで「更新しました」の帯が出る",
-    !(await page.$eval("#ad-banner", (el) => el.hidden))
-    && (await page.$eval("#ad-banner-text", (el) => el.textContent)) === "Pane を v1.0.6 に更新しました。");
-  ok("(G) 「更新しました」の帯には「更新する」ボタンを出さない",
-    await page.$eval("#ad-banner-action", (el) => el.hidden));
-
+  // ============================================================
+  // (D) 通知
+  // ============================================================
+  await reply(page, { type: "update-notice", kind: "progress", text: "更新を確認しています…" });
+  ok("(D) 途中経過を出す", (await page.textContent(".update-toast")) === "更新を確認しています…");
+  await reply(page, { type: "update-notice", kind: "error", text: "更新できませんでした：接続できません" });
+  ok("(D) エラーは閉じる操作つきで残る", (await page.$$(".update-toast")).length === 1
+    && (await page.$(".update-toast.error button")) !== null);
+  await page.click(".update-toast button");
+  ok("(D) 閉じられる", (await page.$(".update-toast")) === null);
+  await reply(page, { type: "update-notice", kind: "info", text: "最新の版です（1.6.1）" });
+  await reply(page, { type: "update-notice", kind: "clear", text: "" });
+  ok("(D) clearで消える", (await page.$(".update-toast")) === null);
   await page.close();
 }
 
 // ============================================================
-// (D) ページエラー・コンソールエラーが0件
+// (E) 本体ウィンドウ
 // ============================================================
-ok(`(D) ページエラー0件 ${JSON.stringify(allErrors)}`, allErrors.length === 0);
-ok(`(D) コンソールエラー0件 ${JSON.stringify(allConsoleErrors)}`, allConsoleErrors.length === 0);
+{
+  const page = await newPage("index.html");
+  ok("(E) 既定では帯にボタンが無い", (await page.$("#btn-update")) === null);
+  await reply(page, { type: "update-banner", version: "1.7.0" });
+  ok("(E) 上の帯に控えめなボタンを出す",
+    (await page.textContent("#menubar #btn-update")) === "新しい版 1.7.0 があります");
+  ok("(E) 小窓は出さない", (await page.$(".update-dialog")) === null);
+  await page.click("#btn-update");
+  ok("(E) 押すとupdate-checkを送る", (await sent(page, "update-check")).length === 1);
+
+  const revision = async (id) => {
+    await reply(page, { type: "request-edit-revision", requestId: id });
+    const all = await sent(page, "edit-revision-response");
+    return all.find((m) => m.requestId === id)?.revision;
+  };
+  const before = await revision(1);
+  await page.click(".cm-content");
+  await page.keyboard.type("a");
+  await page.waitForTimeout(150);
+  const after = await revision(2);
+  ok(`(E) 本文が変わると回数が増える ${before} -> ${after}`, Number.isInteger(before) && after > before);
+
+  const length = () => page.$eval(".cm-content", (el) => el.textContent);
+  const textBefore = await length();
+  await reply(page, { type: "update-progress-modal", open: true, percent: -1 });
+  await page.keyboard.type("zzz");
+  await page.waitForTimeout(150);
+  ok("(E) 更新中はキー入力が本文へ届かない", (await length()) === textBefore);
+  await page.close();
+}
+
+ok(`ページエラー0件 ${JSON.stringify(allErrors)}`, allErrors.length === 0);
+ok(`コンソールエラー0件 ${JSON.stringify(allConsoleErrors)}`, allConsoleErrors.length === 0);
 
 console.log(`--- 集計: OK=${okCount} NG=${ngCount}`);
 await browser.close();

@@ -9,7 +9,7 @@ namespace Pane;
 /// ウィンドウ位置・サイズは(ファイルごとではなく)アプリ全体で1組だけ記憶し、
 /// 2つ目以降のウィンドウはそこから少しずつずらして(カスケード)配置する。
 /// </summary>
-internal sealed class PaneApplicationContext : ApplicationContext
+internal sealed partial class PaneApplicationContext : ApplicationContext
 {
     private const int CascadeOffset = 28;
     private const int DefaultWidth = 960;
@@ -82,29 +82,6 @@ internal sealed class PaneApplicationContext : ApplicationContext
     /// <summary>起動時の更新確認(U-06)用ワンショットタイマー。</summary>
     private readonly System.Windows.Forms.Timer _startupUpdateCheckTimer;
 
-    /// <summary>
-    /// 新しい版が見つかったが、まだ画面に出せていない案内(U-06)。出せたらnullに戻す。
-    ///
-    /// 確認が終わった時点で、知らせる先のウィンドウが無い(まだ開いていない・もう閉じられた)
-    /// ことがある。以前はそこで諦めていたため、案内が誰にも届かないまま消えていた。
-    /// ここに控えておき、ウィンドウが使える状態になった時点で出す。
-    /// </summary>
-    private UpdateCheckResult? _pendingUpdateNotice;
-
-    /// <summary>
-    /// 最後に配布元へ問い合わせた時刻。まだ一度も問い合わせていなければ <see cref="DateTime.MinValue"/>。
-    /// 常駐プロセス(B-1)が何日も生き続けるときに、確認が最初の一度きりで終わらないようにするため
-    /// (<see cref="StartStartupUpdateCheckTimer"/>)。
-    /// </summary>
-    private DateTime _lastUpdateCheckAt = DateTime.MinValue;
-
-    /// <summary>
-    /// 常駐したまま使い続けている場合に、次の確認までどれだけ空けるか。
-    /// 「起動のたびに確認する」という約束(U-06)を、起動しっぱなしの人にも同じ意味で届ける
-    /// ための間隔であり、確認そのものを増やす意図ではない。
-    /// </summary>
-    private static readonly TimeSpan UpdateRecheckInterval = TimeSpan.FromHours(24);
-
     /// <summary>--preloadで起動されたプロセスかどうか(B-1)。trueの間は、最後のウィンドウが
     /// 閉じられてもプロセスを終了させず、ウィンドウ0枚の常駐状態へ戻す(OnWindowClosed参照)。
     /// 一度trueになったらプロセスの生存期間中ずっとtrueのまま(常駐プロセスとしての性質)。</summary>
@@ -116,30 +93,6 @@ internal sealed class PaneApplicationContext : ApplicationContext
     /// 先に手動で起動されていたPaneが、あとから来た--preloadに常駐を頼まれたときも true になる
     /// (<see cref="RequestStayResident"/>)ので、readonlyではない。</summary>
     private bool _stayResident;
-
-    /// <summary>UIスレッドの同期コンテキスト。補助ウィンドウが隠れた直後など、イベントの最中では
-    /// なく一呼吸おいてから自動の入れ替え(U-10)を判断するために使う。</summary>
-    private readonly SynchronizationContext? _ui;
-
-    /// <summary>自動の入れ替え(U-10)のために、ダウンロードと照合を済ませた新しい版。</summary>
-    private sealed record PreparedUpdate(string Tag, string ZipPath);
-
-    /// <summary>用意できた新しい版。まだ無ければnull。</summary>
-    private PreparedUpdate? _preparedUpdate;
-
-    /// <summary>新しい版を裏でダウンロードしている最中か(二重に取りに行かないため)。</summary>
-    private bool _preparingUpdate;
-
-    /// <summary>自動の入れ替えの最中か。この間に届いたファイルを開く要求は、入れ替えたあとの
-    /// 新しいPaneで開く(<see cref="_requestsDuringAutoApply"/>)。</summary>
-    private bool _autoApplying;
-
-    /// <summary>自動の入れ替えの最中に届いた、ファイルを開く要求(nullは空の文書)。
-    /// 頼んだ側のプロセスはもう終わっているため、ここで受け止めないと開かれないまま消える。</summary>
-    private readonly List<string?> _requestsDuringAutoApply = new();
-
-    /// <summary>「更新しました」(U-10)の控えを、この起動で見終えたか。</summary>
-    private bool _autoUpdatedNoticeChecked;
 
     /// <summary>preload起動直後、まだ一度もウィンドウを見せていない(復元確認・セッション復元が
     /// 未実施の)間だけtrue。名前付きパイプ経由で最初の要求が来た時点でfalseになる。</summary>
@@ -155,7 +108,8 @@ internal sealed class PaneApplicationContext : ApplicationContext
     /// <summary>終了の後始末(ExitApplication)を始めたか。2回走らせないため。</summary>
     private bool _exiting;
 
-    public PaneApplicationContext(string? cliInitialPath, bool preload = false, bool stayResident = false)
+    public PaneApplicationContext(string? cliInitialPath, bool preload = false, bool stayResident = false,
+        string? updatedFrom = null, bool launchedByUpdate = false)
     {
         // 最初のウィンドウを作るまでの準備の内訳(2026-12 の実機ログで、Main到達から最初のウィンドウの
         // 生成までが0.4〜0.9秒かかっており、その中身が分からなかった)。終わりに1行で出す。
@@ -166,8 +120,10 @@ internal sealed class PaneApplicationContext : ApplicationContext
         _settings = SettingsService.Load();
         CtorMark("設定の読み込み");
         _preload = preload;
+        _updatedFrom = updatedFrom;
+        _launchedByUpdate = launchedByUpdate;
+        UpdateService.MigrateSettings();
         _stayResident = preload || stayResident;
-        _ui = SynchronizationContext.Current;
 
         // 通知領域のアイコン(仕様書 T-01)。作れなくてもPane自体は動かす。
         //
@@ -401,11 +357,6 @@ internal sealed class PaneApplicationContext : ApplicationContext
         {
             OpenWindow(null, forceActivate: forceActivate);
         }
-
-        // 前回の起動で見つけたのに出せなかった更新の案内があれば、通信を待たずにここで出す。
-        // まだWebView2の初期化中なので、実際に画面へ出るのはウィンドウが使える状態になった時点
-        // (OpenWindowで登録したReadyToUse)。
-        ShowRememberedUpdateNoticeIfAny();
     }
 
     /// <summary>
@@ -427,6 +378,15 @@ internal sealed class PaneApplicationContext : ApplicationContext
         bool forceActivate = false,
         Guid? windowId = null)
     {
+        // 入れ替えの準備中は新しく開かない(通知領域の「新規作成」など)。そこへ入力されると、
+        // 終了するときに失われる。
+        if (_updating)
+        {
+            Logger.Write("更新中のため、ウィンドウを開かない");
+            BroadcastUpdate(Notice("info", "更新中のため、開きませんでした。更新のあとに開き直してください。"));
+            return;
+        }
+
         // コマンドライン引数・多重起動時のパイプ経由でフォルダのパスが渡された場合
         // (仕様書 F-14: `Pane.exe <folder>`)。pathをそのままファイルとして読もうとすると
         // TextFileService.Load(File.ReadAllBytes)が失敗するため、フォルダを開く既存の経路
@@ -523,8 +483,7 @@ internal sealed class PaneApplicationContext : ApplicationContext
             requestOpenCssEditorWindow: OpenCssEditorWindow,
             droppedFile: droppedFile,
             initialFolderPath: initialFolderPath,
-            hasUnsavedDocuments: HasUnsavedDocuments,
-            restartIntoNewVersion: RestartIntoNewVersion,
+            updates: this,
             windowId: windowId);
 
         int width = _settings.WindowWidth ?? DefaultWidth;
@@ -592,11 +551,8 @@ internal sealed class PaneApplicationContext : ApplicationContext
         };
         form.FormClosed += (_, _) => OnWindowClosed(form);
 
-        // 更新の案内(U-06)は、このウィンドウが使える状態になってからでないと届かない。
-        // まだ控えが残っていれば、その時点で出す(TryShowPendingUpdateNotice参照)。
-        form.ReadyToUse += TryShowPendingUpdateNotice;
-        // 閉じている間に自動で入れ替えていたら(U-10)、そのことを知らせる。
-        form.ReadyToUse += TryShowAutoUpdatedNotice;
+        // 帯(新しい版がある)と「更新しました」の知らせは、ウィンドウが使える状態になってから出す
+        form.ReadyToUse += () => OnWindowReadyForUpdate(form);
 
         // 設定・取扱説明書の事前生成は、本体ウィンドウが落ち着いてから始める
         // (SchedulePregenerationAfterFirstWindow参照)。
@@ -799,8 +755,7 @@ internal sealed class PaneApplicationContext : ApplicationContext
     /// </summary>
     private void ShutdownForUpdate()
     {
-        Logger.Write("更新: 新しいPaneを起動したので、このプロセスを終了する");
-        DeletePreparedUpdateFiles();
+        Logger.Write("更新: 適用する役が引き受けたので、このプロセスを終了する");
         // 各ウィンドウのFormClosingで未保存確認が走らないよう、Disposeで直接閉じる。
         foreach (MainForm window in _windows.ToList())
         {
@@ -813,26 +768,6 @@ internal sealed class PaneApplicationContext : ApplicationContext
         try { _cssEditorWindow?.Dispose(); } catch (Exception ex) { Logger.WriteException("更新: カスタムCSSの作成補助の終了に失敗", ex); }
         Logger.Shutdown();
         ExitThread();
-    }
-
-    /// <summary>
-    /// 入れ替えの済んだ新しい版を起動して、自分は終わる(「更新する」・配布物の修復から呼ばれる)。
-    ///
-    /// 更新の直前に開いていたファイルを控えておき、新しい側の起動時に開き直してもらう(仕様書 U-04b)。
-    /// 以前は再起動すると空のウィンドウで立ち上がり、開いていた資料を開き直す手間がかかっていた。
-    /// 常駐していたなら、新しい側も常駐を続ける(常駐を外して起動すると、最後のウィンドウを
-    /// 閉じたときに終わってしまい、ログオン時の起動からの常駐が更新を境に途切れていた)。
-    /// </summary>
-    private void RestartIntoNewVersion(string newExe)
-    {
-        List<string> reopen = UpdateRestartLogic.CollectReopenPaths(
-            _windows.Where(w => !w.IsDisposed).SelectMany(w => w.GetOpenFilePaths()),
-            Array.Empty<string?>());
-        SaveReopenAfterUpdateRecord(reopen);
-        // 利用者が自分で更新を始めたので、新しい側では必ずウィンドウを出す(開き直す資料が無ければ空の文書)。
-        // 何も出ないと、更新が済んだのかどうか分からない。
-        UpdateService.StartNewVersion(newExe, UpdateRestartLogic.BuildArguments(Environment.ProcessId, IsResident(), openWindows: true));
-        ShutdownForUpdate();
     }
 
     /// <summary>最後のウィンドウを閉じても常駐するか(B-1、設定 quitOnLastWindowClosed)。</summary>
@@ -856,12 +791,12 @@ internal sealed class PaneApplicationContext : ApplicationContext
     }
 
     /// <summary>更新のあとに開き直すファイルの一覧を設定ファイルへ控える(新しい側が読む)。</summary>
-    private static void SaveReopenAfterUpdateRecord(List<string> paths)
+    private static void SaveReopenAfterUpdateRecord(List<string>? paths)
     {
         try
         {
             SettingsService.Update(s => s.ReopenAfterUpdatePaths = paths);
-            Logger.Write($"更新: 再起動のあとに開き直すファイルを控えた({paths.Count}件)");
+            Logger.Write($"更新: 再起動のあとに開き直すファイルを控えた({paths?.Count ?? 0}件)");
         }
         catch (Exception ex)
         {
@@ -899,202 +834,14 @@ internal sealed class PaneApplicationContext : ApplicationContext
         return UpdateRestartLogic.DecideReopenOnStartup(record, File.Exists);
     }
 
-    // ---- 自動の入れ替え(仕様書 U-10) ----
-
-    /// <summary>
-    /// 新しい版が見つかったとき、設定でオンにしている人だけ、裏でダウンロードと照合を済ませておく。
-    /// 入れ替えはここではせず、本体のウィンドウをすべて閉じたときに行う(<see cref="AutoApplyAsync"/>)。
-    /// </summary>
-    private async Task PrepareAutoUpdateAsync(UpdateCheckResult result)
-    {
-        if (!SettingsService.Load().AutoUpdate) return;
-        if (_preparingUpdate) return;
-        if (_preparedUpdate is { } prepared && prepared.Tag == result.LatestVersion && File.Exists(prepared.ZipPath)) return;
-        if (string.IsNullOrEmpty(result.DownloadUrl))
-        {
-            Logger.Write($"自動更新: {result.LatestVersion} のダウンロード先が分からないため用意しない(知らせるだけにする)");
-            return;
-        }
-        if (!UpdateService.CanWriteToInstallFolder(out string folder))
-        {
-            Logger.Write($"自動更新: 置き場所へ書き込めないため用意しない({PrivacyLogFormatter.ShortenPath(folder)})");
-            return;
-        }
-
-        _preparingUpdate = true;
-        try
-        {
-            Logger.Write($"自動更新: {result.LatestVersion} を裏でダウンロードする");
-            string zipPath = await UpdateService.DownloadAsync(result, progress: null, CancellationToken.None);
-            DeletePreparedUpdateFiles(); // 前に用意した古い版があれば捨てる
-            _preparedUpdate = new PreparedUpdate(result.LatestVersion, zipPath);
-            Logger.Write($"自動更新: {result.LatestVersion} を用意した。本体のウィンドウをすべて閉じたときに入れ替える");
-            ScheduleAutoApplyCheck();
-        }
-        catch (Exception ex)
-        {
-            // 用意できなくても、知らせる帯は出ているので「更新する」で手動で上げられる。
-            Logger.WriteException("自動更新: 新しい版の用意に失敗", ex);
-        }
-        finally
-        {
-            _preparingUpdate = false;
-        }
-    }
-
-    private void OnAuxiliaryWindowVisibleChanged(object? sender, EventArgs e)
-    {
-        if (sender is Form { Visible: false }) ScheduleAutoApplyCheck();
-    }
-
-    /// <summary>
-    /// 自動の入れ替えを始めてよいかを、一呼吸おいてから判断する。ウィンドウを閉じる・隠す
-    /// イベントの最中に入れ替えを始めると、その後始末と重なるため。
-    /// </summary>
-    private void ScheduleAutoApplyCheck()
-    {
-        if (_preparedUpdate is null) return;
-        if (_ui is null) { TryAutoApplyWhenIdle(); return; }
-        _ui.Post(_ => TryAutoApplyWhenIdle(), null);
-    }
-
-    /// <summary>常駐している状態で、条件がそろっていれば入れ替える。</summary>
-    private void TryAutoApplyWhenIdle()
-    {
-        if (_autoApplying) return;
-        // 常駐していないなら、最後のウィンドウを閉じた時点でプロセスごと終わる。その場合の入れ替えは
-        // OnWindowClosed の終了の分岐で行う(ここで再起動すると、終わったはずのPaneが常駐してしまう)。
-        if (!IsResident()) return;
-        if (DecideAutoApply(IsAuxiliaryWindowShown()) != UpdateRestartLogic.AutoApplyDecision.Apply) return;
-        // 「更新する」や配布物の修復が進んでいれば、そちらに任せる。
-        if (!UpdateService.TryBeginApply()) return;
-        _ = AutoApplyAsync(stayResident: true);
-    }
-
-    private UpdateRestartLogic.AutoApplyDecision DecideAutoApply(bool auxiliaryWindowShown)
-    {
-        bool prepared = _preparedUpdate is { } p && File.Exists(p.ZipPath);
-        return UpdateRestartLogic.DecideAutoApply(
-            SettingsService.Load().AutoUpdate,
-            prepared,
-            _windows.Count(w => !w.IsDisposed),
-            auxiliaryWindowShown,
-            applyInProgress: false);
-    }
-
-    /// <summary>設定・取扱説明書・カスタムCSSの作成補助のどれかが利用者に見えているか。</summary>
-    private bool IsAuxiliaryWindowShown()
-        => _settingsWindow is { IsDisposed: false, Visible: true }
-        || _helpWindow is { IsDisposed: false, Visible: true }
-        || _cssEditorWindow is { IsDisposed: false };
-
-    /// <summary>
-    /// 用意した新しい版に入れ替える(U-10)。呼び出し元が<see cref="UpdateService.TryBeginApply"/>を済ませていること。
-    /// </summary>
-    /// <param name="stayResident">常駐していたか。trueなら新しい版を常駐で起動し直す。
-    /// falseなら(最後のウィンドウを閉じて終わるところなので)入れ替えたあとそのまま終わる。</param>
-    private async Task AutoApplyAsync(bool stayResident)
-    {
-        PreparedUpdate prepared = _preparedUpdate!;
-        _autoApplying = true;
-        _requestsDuringAutoApply.Clear();
-        Logger.Write($"自動更新: 本体のウィンドウがすべて閉じられたので {prepared.Tag} に入れ替える(常駐={stayResident})");
-        try
-        {
-            // 入れ替え(Zipの展開とコピー)には数秒かかる。UIスレッドを止めると、その間に届いた
-            // ファイルを開く要求を受け止められないため、裏で行う。
-            string newExe = await Task.Run(() => UpdateService.ApplyUpdate(prepared.ZipPath));
-            try { SettingsService.Update(s => s.AutoUpdatedNoticeTag = prepared.Tag); }
-            catch (Exception ex) { Logger.Debug($"自動更新: 「更新しました」の控えに失敗: {ex.GetType().Name}"); }
-
-            int requests = _requestsDuringAutoApply.Count;
-            if (UpdateRestartLogic.ShouldStartAfterAutoApply(stayResident, requests))
-            {
-                if (requests > 0)
-                {
-                    SaveReopenAfterUpdateRecord(UpdateRestartLogic.CollectReopenPaths(
-                        Array.Empty<string?>(), _requestsDuringAutoApply));
-                }
-                UpdateService.StartNewVersion(newExe, UpdateRestartLogic.BuildArguments(
-                    Environment.ProcessId, stayResident, openWindows: requests > 0));
-            }
-            else
-            {
-                Logger.Write("自動更新: 入れ替えた。常駐していないので、このまま終わる(次の起動から新しい版になる)");
-            }
-            ShutdownForUpdate();
-        }
-        catch (Exception ex)
-        {
-            // ApplyUpdate は途中で失敗すれば元に戻している。同じものでもう一度試しても同じ結果に
-            // なりやすいので、用意した版は捨てる(次の確認でまた用意し直す)。
-            Logger.WriteException("自動更新: 入れ替えに失敗(元の版のまま続ける)", ex);
-            DeletePreparedUpdateFiles();
-            _autoApplying = false;
-            UpdateService.EndApply();
-
-            var requests = _requestsDuringAutoApply.ToList();
-            _requestsDuringAutoApply.Clear();
-            foreach (string? path in requests) OpenWindow(path, forceActivate: true);
-            if (requests.Count == 0 && !stayResident) ExitThread();
-        }
-    }
-
-    /// <summary>用意したまま使わなかった新しい版の一時ファイルを消す(1つあたり約75MB)。</summary>
-    private void DeletePreparedUpdateFiles()
-    {
-        PreparedUpdate? prepared = _preparedUpdate;
-        _preparedUpdate = null;
-        if (prepared is null) return;
-        try
-        {
-            string? directory = Path.GetDirectoryName(prepared.ZipPath);
-            if (directory is not null && Directory.Exists(directory)) Directory.Delete(directory, recursive: true);
-        }
-        catch (Exception ex)
-        {
-            Logger.Debug($"自動更新: 用意した版の一時ファイルを消せなかった: {ex.GetType().Name}");
-        }
-    }
-
-    /// <summary>
-    /// ウィンドウを閉じている間に自動で入れ替えていたら(U-10)、そのことを知らせる。1回きり。
-    /// 知らせないと、利用者は版が変わったことに気づけない。
-    /// </summary>
-    private void TryShowAutoUpdatedNotice()
-    {
-        if (_autoUpdatedNoticeChecked) return;
-        string? tag = SettingsService.Load().AutoUpdatedNoticeTag;
-        if (string.IsNullOrWhiteSpace(tag))
-        {
-            _autoUpdatedNoticeChecked = true;
-            return;
-        }
-        MainForm? target = _windows.FirstOrDefault(w => !w.IsDisposed && w.IsReadyToUse);
-        if (target is null) return;
-
-        _autoUpdatedNoticeChecked = true;
-        try { SettingsService.Update(s => s.AutoUpdatedNoticeTag = null); }
-        catch (Exception ex) { Logger.Debug($"自動更新: 「更新しました」の控えを消せなかった: {ex.GetType().Name}"); }
-
-        string currentVersion = SettingsBridge.DetectAppVersion();
-        if (!UpdateRestartLogic.ShouldAnnounceAutoUpdate(tag, currentVersion))
-        {
-            Logger.Write($"自動更新: 控えの版({tag})に今の版({currentVersion})が届いていないので知らせない");
-            return;
-        }
-        Logger.Write($"自動更新: {tag} に更新したことを知らせる");
-        target.PostUpdateApplied($"Pane を {tag} に更新しました。");
-    }
-
     public void OpenWindowFromPipeRequest(string? path)
     {
-        if (_autoApplying)
+        if (_updating)
         {
-            // 入れ替えの最中(U-10)。ここで開いても、すぐに新しいPaneへ入れ替わって閉じてしまう。
-            // 新しいPaneで開くよう控えておく(AutoApplyAsync)。
-            Logger.Write($"更新の自動の入れ替え中にファイルを開く要求が届いた。新しい版で開く(path={(path is null ? "(なし)" : PrivacyLogFormatter.ShortenPath(path))})");
-            _requestsDuringAutoApply.Add(path);
+            // 入れ替えの最中。ここで開いてもすぐ閉じてしまうので、開かずに知らせる
+            Logger.Write("更新中にファイルを開く要求が届いたため、開かない");
+            string name = path is null ? "" : $"（{Path.GetFileName(path)}）";
+            BroadcastUpdate(Notice("info", $"更新中のため、開きませんでした{name}。更新のあとに開き直してください。"));
             return;
         }
         // 不具合修正: パイプ経由の要求は常に、送信元プロセス(フォアグラウンド権を持つ)が
@@ -1139,183 +886,6 @@ internal sealed class PaneApplicationContext : ApplicationContext
     /// 再送して反映させる(requestSwitchDocumentと同じ、コールバックとして受け取る流儀)。
     /// 呼び出し元(保存した本人のウィンドウ)を区別する必要が無いため引数は取らない。
     /// </summary>
-    /// <summary>
-    /// 起動時の更新確認(仕様書 U-06)。起動のたびに配布元へ問い合わせ、新しい版があれば
-    /// 画面上部の帯で知らせる。実際に更新するかどうかは利用者が決める。
-    ///
-    /// ・preload起動(B-1)の待機中は行わない。利用者が見ていないログオン直後に通信したくない
-    ///   ため。代わりに、最初のウィンドウを開く時点で改めてこのタイマーを動かす
-    ///   (<see cref="StartStartupUpdateCheckTimer"/>)。
-    /// ・確認が終わった時点で知らせる先が無ければ、案内を控えておいて後で出す
-    ///   (<see cref="_pendingUpdateNotice"/>)。
-    /// ・確認に失敗しても何も出さない(UpdateService.CheckOnStartupAsync参照)。
-    /// </summary>
-    private async Task CheckUpdateOnStartupAsync()
-    {
-        if (_preload && _initialOpenPending)
-        {
-            Logger.Debug("起動時の更新確認: preloadの待機中のため行わない(最初のウィンドウを開く時点で改めて確認する)");
-            return;
-        }
-        try
-        {
-            _lastUpdateCheckAt = DateTime.UtcNow;
-            UpdateCheckResult? result = await UpdateService.CheckOnStartupAsync();
-            if (result is null) return;
-
-            // 自動更新(U-10)がオンで、入れ替えられる場所に置いてあれば、そのことを案内に書き添える。
-            if (SettingsService.Load().AutoUpdate && !string.IsNullOrEmpty(result.DownloadUrl)
-                && UpdateService.CanWriteToInstallFolder(out _))
-            {
-                result = result with { Message = $"{result.Message} ウィンドウをすべて閉じると、自動で入れ替わります。" };
-                _ = PrepareAutoUpdateAsync(result);
-            }
-
-            _pendingUpdateNotice = result;
-            // 案内を出せないまま終了することもあるため、先に控えておく。出せた時点で消す。
-            RememberPendingUpdateNotice(result);
-            TryShowPendingUpdateNotice();
-        }
-        catch (Exception ex)
-        {
-            // 更新の案内が出せないだけでアプリの動作を妨げてはいけない。
-            Logger.WriteException("起動時の更新確認に失敗", ex);
-        }
-    }
-
-    /// <summary>
-    /// 控えてある更新の案内を、使える状態のウィンドウへ出す。出せたら控えを消す。
-    /// 出せる先が無ければ何もしない(次にウィンドウが使える状態になったとき、または
-    /// 次回の起動でまた試される)。
-    ///
-    /// 開いているウィンドウのうち1枚にだけ出す。全部に出すと、複数開いている人の画面に
-    /// 同じ案内が何枚も並ぶことになる。
-    /// </summary>
-    private void TryShowPendingUpdateNotice()
-    {
-        UpdateCheckResult? notice = _pendingUpdateNotice;
-        if (notice is null) return;
-
-        // まだ描画が終わっていないウィンドウへ送っても、受け手がいないので消えてしまう
-        // (MainForm.PostUpdateAvailable参照)。使える状態になったものだけを相手にする。
-        MainForm? target = _windows.FirstOrDefault(w => !w.IsDisposed && w.IsReadyToUse);
-        if (target is null)
-        {
-            Logger.Debug($"更新の案内: 新しい版({notice.LatestVersion})が見つかっているが、まだ出せる先が無いので控えておく");
-            return;
-        }
-
-        _pendingUpdateNotice = null;
-        Logger.Write($"更新の案内: 新しい版を画面で知らせる({notice.LatestVersion})");
-        target.PostUpdateAvailable(notice.LatestVersion, notice.Message);
-        ForgetPendingUpdateNotice();
-    }
-
-    /// <summary>
-    /// まだ出せていない案内を設定ファイルへ控える。次回の起動では、通信の完了を待たずに
-    /// これを出せる(<see cref="ShowRememberedUpdateNoticeIfAny"/>)。
-    /// </summary>
-    private static void RememberPendingUpdateNotice(UpdateCheckResult result)
-    {
-        try
-        {
-            SettingsService.Update(s =>
-            {
-                s.PendingUpdateNoticeTag = result.LatestVersion;
-                s.PendingUpdateNoticeMessage = result.Message;
-            });
-        }
-        catch (Exception ex)
-        {
-            // 控えられなくても、この起動の中で出せるなら困らない。
-            Logger.Debug($"更新の案内: 控えの保存に失敗(この起動では出せる): {ex.GetType().Name}");
-        }
-    }
-
-    /// <summary>控えを消す。案内を実際に画面へ出せたときに呼ぶ。</summary>
-    private static void ForgetPendingUpdateNotice()
-    {
-        try
-        {
-            SettingsService.Update(s =>
-            {
-                s.PendingUpdateNoticeTag = null;
-                s.PendingUpdateNoticeMessage = null;
-            });
-        }
-        catch (Exception ex)
-        {
-            Logger.Debug($"更新の案内: 控えの削除に失敗(次回もう一度出るだけ): {ex.GetType().Name}");
-        }
-    }
-
-    /// <summary>
-    /// 前回の起動で見つけたのに出せなかった案内があれば、通信を待たずに出す。
-    ///
-    /// 起動時の確認は数秒おいてから始まり、結果が返るまでにも待ちがある。その間に閉じられると
-    /// 案内が誰にも届かないまま消えていた。控えを先に出しておけば、通信の速さや繋がりやすさに
-    /// 関係なく届く。控えより新しい版が確認で見つかれば、そちらで上書きされる。
-    /// </summary>
-    private void ShowRememberedUpdateNoticeIfAny()
-    {
-        if (_pendingUpdateNotice is not null) return; // この起動で見つけたものを優先する
-
-        AppSettings settings = SettingsService.Load();
-        string? tag = settings.PendingUpdateNoticeTag;
-        if (string.IsNullOrWhiteSpace(tag)) return;
-
-        // 前回の案内より後に更新を済ませていれば、もう知らせる必要はない。
-        string currentVersion = SettingsBridge.DetectAppVersion();
-        if (UpdateCheckLogic.IsNewerThanCurrent(tag, currentVersion) != true)
-        {
-            Logger.Write($"更新の案内: 前回の控え({tag})は今の版({currentVersion})に追いつかれているので捨てる");
-            ForgetPendingUpdateNotice();
-            return;
-        }
-
-        Logger.Write($"更新の案内: 前回出せなかった案内({tag})を先に出す");
-        _pendingUpdateNotice = new UpdateCheckResult(
-            Status: "available",
-            CurrentVersion: currentVersion,
-            LatestVersion: tag,
-            DownloadUrl: "",
-            Sha256: "",
-            SizeBytes: 0,
-            ReleaseUrl: "",
-            Message: settings.PendingUpdateNoticeMessage ?? $"新しい版 {tag} があります。");
-        TryShowPendingUpdateNotice();
-    }
-
-    /// <summary>
-    /// 起動時の更新確認(U-06)のタイマーを動かす。既に動いていれば何もしない。
-    ///
-    /// 2つの場面から呼ぶ。
-    ///   ・preload起動(B-1)で最初のウィンドウを開いたとき。ログオン直後の待機中は通信を
-    ///     見送っているため、ここで改めて動かす。以前はコンストラクタで一度動かしたきりで、
-    ///     待機中に何もせず止まっていた。常駐を使っている人には起動時の確認が一度も走らなかった。
-    ///   ・常駐したまま次のウィンドウを開いたとき。前回の確認から
-    ///     <see cref="UpdateRecheckInterval"/> 以上空いていれば、また確認する。
-    ///     常駐プロセスは何日も生き続けるので、これが無いと最初の一度きりで終わってしまう。
-    /// </summary>
-    private void StartStartupUpdateCheckTimer()
-    {
-        if (_startupUpdateCheckTimer.Enabled) return;
-        _startupUpdateCheckTimer.Start();
-    }
-
-    /// <summary>
-    /// 常駐したまま使い続けている場合に、頃合いを見て更新確認をやり直す。
-    /// ウィンドウを開くたびに呼ばれるが、実際に動くのは前回の確認から十分に間が空いたときだけ。
-    /// </summary>
-    private void RecheckUpdateIfDue()
-    {
-        if (_lastUpdateCheckAt == DateTime.MinValue) return; // まだ最初の確認が済んでいない
-        if (DateTime.UtcNow - _lastUpdateCheckAt < UpdateRecheckInterval) return;
-
-        Logger.Write($"更新の確認: 前回から{(int)(DateTime.UtcNow - _lastUpdateCheckAt).TotalHours}時間経ったので確認し直す(常駐したまま使い続けている)");
-        StartStartupUpdateCheckTimer();
-    }
-
     private void BroadcastSettingsChanged()
     {
         foreach (MainForm window in _windows)
@@ -1355,7 +925,7 @@ internal sealed class PaneApplicationContext : ApplicationContext
     /// </summary>
     private async void QuitFromTray()
     {
-        if (_quitRequested || _exiting) return;
+        if (_quitRequested || _exiting || _updating) return;
         _quitRequested = true;
         bool hadWindows = _windows.Any(w => !w.IsDisposed);
         Logger.Write($"通知領域: Paneを終了する(ウィンドウ{_windows.Count}個を閉じる)");
@@ -1401,7 +971,7 @@ internal sealed class PaneApplicationContext : ApplicationContext
         if (_cssEditorWindow is not { IsDisposed: false })
         {
             _cssEditorWindow = new CssEditorWindow(owner, OnCustomCssSavedFromEditor);
-            _cssEditorWindow.FormClosed += (_, _) => { _cssEditorWindow = null; ScheduleAutoApplyCheck(); };
+            _cssEditorWindow.FormClosed += (_, _) => _cssEditorWindow = null;
             Logger.Write("OpenCssEditorWindow: 新規に開いた");
         }
         _cssEditorWindow.Reveal();
@@ -1433,9 +1003,8 @@ internal sealed class PaneApplicationContext : ApplicationContext
         if (isNew)
         {
             _settingsWindow = new SettingsWindow(
-                owner, BroadcastSettingsChanged, HasUnsavedDocuments, RestartIntoNewVersion, OpenCssEditorWindow);
+                owner, BroadcastSettingsChanged, this, OpenCssEditorWindow);
             _settingsWindow.FormClosed += (_, _) => _settingsWindow = null;
-            _settingsWindow.VisibleChanged += OnAuxiliaryWindowVisibleChanged;
         }
         // 不具合修正(事前生成が効いていなかった件と合わせて整理): 新規作成直後の初回表示も、
         // 既存インスタンスの再表示も、どちらも「これからユーザーに見せる」という同じ意味のため
@@ -1533,9 +1102,8 @@ internal sealed class PaneApplicationContext : ApplicationContext
         {
             Form? owner = _windows.Count > 0 ? _windows[0] : null;
             window = new SettingsWindow(
-                owner, BroadcastSettingsChanged, HasUnsavedDocuments, RestartIntoNewVersion, OpenCssEditorWindow);
+                owner, BroadcastSettingsChanged, this, OpenCssEditorWindow);
             window.FormClosed += (_, _) => _settingsWindow = null;
-            window.VisibleChanged += OnAuxiliaryWindowVisibleChanged;
             _settingsWindow = window;
             window.Prewarm();
             Logger.Write("PregenerateSettingsWindow: アイドル時の事前生成を開始した");
@@ -1565,7 +1133,6 @@ internal sealed class PaneApplicationContext : ApplicationContext
         {
             _helpWindow = new HelpWindow(owner);
             _helpWindow.FormClosed += (_, _) => _helpWindow = null;
-            _helpWindow.VisibleChanged += OnAuxiliaryWindowVisibleChanged;
         }
         _helpWindow!.Reveal(owner);
         string helpPregenerateNote = IsPregenerationEnabled() ? "事前生成は間に合っていなかった" : "事前生成は設定でオフ";
@@ -1591,7 +1158,6 @@ internal sealed class PaneApplicationContext : ApplicationContext
             Form? owner = _windows.Count > 0 ? _windows[0] : null;
             window = new HelpWindow(owner);
             window.FormClosed += (_, _) => _helpWindow = null;
-            window.VisibleChanged += OnAuxiliaryWindowVisibleChanged;
             _helpWindow = window;
             window.Prewarm();
             Logger.Write("PregenerateHelpWindow: アイドル時の事前生成を開始した");
@@ -1654,8 +1220,6 @@ internal sealed class PaneApplicationContext : ApplicationContext
                 string reason = _preload ? "preload起動" : _stayResident ? "常駐していたPaneの更新後の後継" : "quitOnLastWindowClosed=false";
                 Logger.Write($"最後のウィンドウが閉じられた({reason})。ExitThreadは呼ばず常駐状態へ戻る" +
                     "(設定画面が開いていればそのまま開いた状態を維持する)");
-                // 新しい版を用意してあれば、ここで入れ替える(U-10。作業中のウィンドウはもう無い)。
-                ScheduleAutoApplyCheck();
                 _trayIcon?.Refresh();
             }
             else
@@ -1692,13 +1256,6 @@ internal sealed class PaneApplicationContext : ApplicationContext
         // 作成補助は保存していない変更があっても確かめずに閉じる。最後の本体ウィンドウを
         // 閉じたのは利用者の操作で、確認のために見えないウィンドウを残すことはできないため。
         _cssEditorWindow?.Dispose();
-        // 新しい版を用意してあれば、終わる前に入れ替える(U-10)。次に起動したときには新しい版になる。
-        if (DecideAutoApply(auxiliaryWindowShown: false) == UpdateRestartLogic.AutoApplyDecision.Apply
-            && UpdateService.TryBeginApply())
-        {
-            _ = AutoApplyAsync(stayResident: false);
-            return;
-        }
         ExitThread();
     }
 }

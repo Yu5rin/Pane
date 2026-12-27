@@ -37,7 +37,7 @@ internal static class SingleInstance
     /// (このリポジトリの開発・CI環境はLinux)ではuser32.dll自体が無く呼び出し自体が
     /// 例外になり得るため、丸ごとtry-catchして呼び出し元へは伝播させない。
     /// </summary>
-    private static void TryAllowSetForegroundWindow(int pid)
+    internal static void TryAllowSetForegroundWindow(int pid)
     {
         try
         {
@@ -57,6 +57,35 @@ internal static class SingleInstance
     public static string MutexName => $@"Local\{BaseName}.{GetUserScopeId()}";
 
     public static string PipeName => $"{PipeBaseName}.{GetUserScopeId()}";
+
+    /// <summary>
+    /// 更新の入れ替え中を示す錠の名前(導入先ごと)。適用する役が持ち、起動した側はこれがあれば開かない。
+    /// 配った版が当てにする名前なので、後の版で変えない。
+    /// </summary>
+    public static string UpdateMutexName(string installDirectory)
+    {
+        string normalized = Path.TrimEndingDirectorySeparator(Path.GetFullPath(installDirectory)).ToUpperInvariant();
+        string hash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(normalized)))[..16];
+        return $@"Local\Pane.Update.{GetUserScopeId()}.{hash}";
+    }
+
+    /// <summary>この導入先の入れ替えが進んでいるか。</summary>
+    public static bool IsUpdateRunning(string installDirectory)
+    {
+        if (!Mutex.TryOpenExisting(UpdateMutexName(installDirectory), out Mutex? mutex)) return false;
+        using (mutex)
+        {
+            try
+            {
+                if (!mutex.WaitOne(0)) return true;
+            }
+            catch (AbandonedMutexException)
+            {
+            }
+            mutex.ReleaseMutex();
+            return false;
+        }
+    }
 
     private static string GetUserScopeId()
     {
