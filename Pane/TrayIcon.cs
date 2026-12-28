@@ -20,6 +20,7 @@ internal sealed class TrayIcon : IDisposable
         Action OpenFileDialog,
         Action<string?> OpenSettings,
         Action OpenHelp,
+        Action CheckForUpdate,
         Action Quit);
 
     private readonly NotifyIcon _icon;
@@ -67,6 +68,9 @@ internal sealed class TrayIcon : IDisposable
         try { _icon.Text = TrayIconLogic.Tooltip(_actions.DocumentWindows().Count); }
         catch (Exception ex) { Logger.WriteException("通知領域のアイコンの説明の更新に失敗", ex); }
     }
+
+    /// <summary>アイコンからの吹き出しの知らせ。</summary>
+    public void Notify(string text) => _icon.ShowBalloonTip(5000, "Pane", text, ToolTipIcon.Info);
 
     private void OnMouseClick(object? sender, MouseEventArgs e)
     {
@@ -143,9 +147,8 @@ internal sealed class TrayIcon : IDisposable
         _menu.Items.Add(new ToolStripSeparator());
         _menu.Items.Add(Item("設定…", () => _actions.OpenSettings(null)));
         _menu.Items.Add(Item("取扱説明書", _actions.OpenHelp));
-        // バージョン情報(更新を確認するボタンがある)を開く。ここから直接は通信しない
-        // (利用者がボタンを押したときにだけ問い合わせる。仕様書 4.1a)。
-        _menu.Items.Add(Item("更新を確認…", () => _actions.OpenSettings("versionInfo")));
+        // 設定画面は出さずに確認し、新しい版があればそのまま入れ替える(仕様書 4.1a)。
+        _menu.Items.Add(Item("更新を確認…", _actions.CheckForUpdate));
         _menu.Items.Add(new ToolStripSeparator());
         _menu.Items.Add(Item("Paneを終了", _actions.Quit));
     }

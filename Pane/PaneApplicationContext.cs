@@ -143,6 +143,7 @@ internal sealed partial class PaneApplicationContext : ApplicationContext
                     OpenFileDialog: OpenFileFromTray,
                     OpenSettings: category => OpenSettingsWindow(ActiveOwner(), category),
                     OpenHelp: () => OpenHelpWindow(ActiveOwner()),
+                    CheckForUpdate: () => _ = UpdateFromTrayAsync(),
                     Quit: QuitFromTray));
                 _trayIcon.Visible = _settings.ShowTrayIcon;
                 // 出したかどうかを記録しておく。ログオン時の起動でアイコンが見えないときの切り分けに使う

@@ -68,7 +68,13 @@ internal sealed partial class PaneApplicationContext : IUpdateHost
         }
     }
 
-    private static object Notice(string kind, string text) => new { type = "update-notice", kind, text };
+    /// <summary>画面へ送る知らせ。プロパティ名がそのまま JSON の名前になる。</summary>
+    private sealed record UpdateNotice(string kind, string text)
+    {
+        public string type => "update-notice";
+    }
+
+    private static object Notice(string kind, string text) => new UpdateNotice(kind, text);
 
     /// <summary>手動の確認。</summary>
     private async Task CheckManuallyAsync(Action<object> reply)
@@ -106,6 +112,62 @@ internal sealed partial class PaneApplicationContext : IUpdateHost
             reply(Notice("error", $"更新を確認できませんでした：{UpdateClient.Describe(ex)}"));
         }
     }
+
+    /// <summary>通知領域の「更新を確認」を処理している最中。続けて押されても重ねない。</summary>
+    private bool _checkingFromTray;
+
+    /// <summary>
+    /// 通知領域の「更新を確認」。設定画面は出さず、新しい版があればそのまま入れ替える(仕様書 第4.1a節)。
+    /// ウィンドウが1枚も無いことがあるので、途中経過は吹き出し、失敗はダイアログで知らせる。
+    /// </summary>
+    private async Task UpdateFromTrayAsync()
+    {
+        if (_checkingFromTray || _updating) return;
+        _checkingFromTray = true;
+        try
+        {
+            _trayIcon?.Notify("更新を確認しています…");
+            UpdateCheck result = await UpdateService.CheckAsync(SettingsService.Load());
+            if (result.Status == UpdateCheckStatus.Error)
+            {
+                ShowTrayUpdateError($"更新を確認できませんでした：{result.Message}");
+                return;
+            }
+            if (result.Status != UpdateCheckStatus.Available)
+            {
+                _trayIcon?.Notify(result.Message);
+                return;
+            }
+
+            string latest = result.Release!.Version.ToString();
+            if (UpdateService.CannotInstallReason() is { } reason)
+            {
+                DialogResult open = MessageBox.Show($"新しい版 {latest} があります。\n\n{reason}\n\n配布元を開きますか？", "Pane",
+                    MessageBoxButtons.YesNo, MessageBoxIcon.Information);
+                if (open == DialogResult.Yes) OpenUpdateHomePage();
+                return;
+            }
+
+            _trayIcon?.Notify($"新しい版 {latest} に更新します。終わると Pane が再起動します。");
+            await InstallUpdateAsync(message =>
+            {
+                if (message is UpdateNotice { kind: "error" } failed) ShowTrayUpdateError(failed.text);
+                else if (message is UpdateNotice notice) _trayIcon?.Notify(notice.text);
+            });
+        }
+        catch (Exception ex)
+        {
+            Logger.WriteException("通知領域からの更新に失敗", ex);
+            ShowTrayUpdateError($"更新できませんでした：{UpdateClient.Describe(ex)}");
+        }
+        finally
+        {
+            _checkingFromTray = false;
+        }
+    }
+
+    private static void ShowTrayUpdateError(string text)
+        => MessageBox.Show(text, "Pane", MessageBoxButtons.OK, MessageBoxIcon.Warning);
 
     private static void OpenUpdateHomePage()
     {
